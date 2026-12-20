@@ -104,6 +104,20 @@ def api_transcribe():
     return jsonify({"text": text})
 
 
+@app.get("/sw.js")
+def service_worker():
+    """Served from the site root (not /static/) so it is allowed to handle every page.
+    A service worker can only control URLs at or below where its file lives."""
+    resp = app.send_static_file("sw.js")
+    resp.headers["Cache-Control"] = "no-cache"   # pick up updates to the worker right away
+    return resp
+
+
+@app.get("/offline")
+def offline():
+    return render_template("offline.html")
+
+
 @app.get("/health")
 def health():
     """Tiny 'are you alive?' check, handy when testing from your phone."""

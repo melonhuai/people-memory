@@ -149,6 +149,19 @@ you fix typos, tap Save  ─────────────► the same sav
 
 ---
 
+## Making it an app (shortcuts + PWA)
+
+- **`scripts/launcher.pyw`** is what the icon runs. Files ending in `.pyw` run with `pythonw.exe`, which means **no black console window**. It:
+  1. asks `http://127.0.0.1:5000/health` "are you running?"
+  2. if not, starts the server hidden in the background (`subprocess.Popen` with Windows' "no window" flag) and waits until it answers
+  3. opens Edge or Chrome with `--app=URL`, which gives a window with no tabs or address bar, so it looks like a normal app.
+- **`scripts/install_shortcuts.ps1`** creates Windows `.lnk` shortcuts through the `WScript.Shell` COM object. The one in the **Startup** folder runs the launcher with `--background` at every login, so the server is always up.
+- **`static/sw.js`**, the **service worker**, is a script the browser keeps alive for the site. It's what makes browsers offer "Install app". Ours does one job: if loading a page fails (the PC is off), it shows the saved `/offline` page instead of an error. It never stores your notes.
+  - It's served from `/sw.js` and not `/static/sw.js`, because a service worker can only control pages at or below its own address.
+- **`make_icon.py`** now also writes `icon.ico`. An `.ico` file is a small table of contents followed by images, and since Windows Vista those images can simply be PNGs.
+
+**A real-world gotcha:** pip couldn't install into a deep folder because Windows limits paths to 260 characters. The fix was to put the virtual environment at a short path (`~\.people-memory\venv`).
+
 ## Git, in three commands
 
 ```powershell

@@ -17,6 +17,20 @@ py -m people_memory.app
 
 Then open http://127.0.0.1:5000.
 
+### Make it an app (shortcuts)
+
+```powershell
+py -m venv $env:USERPROFILE\.people-memory\venv
+& "$env:USERPROFILE\.people-memory\venv\Scripts\python.exe" -m pip install -r requirements.txt
+powershell -ExecutionPolicy Bypass -File scripts\install_shortcuts.ps1
+```
+
+This adds a **People Memory** icon to the Desktop and Start menu. Clicking it starts the server if it isn't already running (with no console window) and opens the app in its own window. A Startup shortcut also starts the server quietly when you log in, so your phone can reach it whenever the PC is on. Remove them with `install_shortcuts.ps1 -Remove`.
+
+The venv sits in a short path on purpose: Windows' 260-character path limit breaks pip inside deeply nested folders.
+
+On iPhone: Safari → Share → **Add to Home Screen**. On Mac: Safari → File → **Add to Dock**, or Chrome/Edge → **Install app**. The app has a service worker, so if the PC is off you get a "can't reach your PC" page instead of an error.
+
 ### Optional: smarter name detection with Ollama
 
 Without Ollama, the app uses simple rules ("met X", "X: ...", a capitalized word, or a name you've already saved). With Ollama it asks a local model instead:
@@ -152,6 +166,7 @@ tests/          automated checks
 - 2026-12-20: v2. Tailscale serve setup, start script, waitress server, iPhone home-screen icon.
 - 2026-12-20: v3. Voice notes: record in the browser, transcribe with faster-whisper on the GPU, review, save.
 - 2026-12-20: v4. MCP server with search_people, get_person and add_note tools.
+- 2026-12-20: App shortcuts (Desktop, Start menu, start at login), service worker and offline page.
 
 ---
 

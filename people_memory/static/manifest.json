@@ -1,6 +1,9 @@
 {
-  "name": "people-memory",
+  "name": "People Memory",
   "short_name": "People",
+  "id": "/",
+  "scope": "/",
+  "description": "Notes about people you meet",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f5f2",

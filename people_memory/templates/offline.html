@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Offline · people-memory{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Can't reach your PC</h2>
+  <p>Your notes live on your PC, so it needs to be on with people-memory running.</p>
+  <p class="muted">On the PC, open the <strong>People Memory</strong> shortcut. Also check that Tailscale is connected on this device.</p>
+  <button onclick="location.reload()">Try again</button>
+</section>
+{% endblock %}

@@ -32,8 +32,24 @@ def make_png(size):
             + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
 
 
+def make_ico(sizes=(16, 32, 48, 256)):
+    """A Windows .ico is a small directory of images. Since Windows Vista each image may
+    simply be a PNG, so we reuse make_png()."""
+    pngs = [make_png(s) for s in sizes]
+    header = struct.pack("<HHH", 0, 1, len(sizes))          # reserved, type=icon, count
+    offset = 6 + 16 * len(sizes)
+    entries = b""
+    for s, data in zip(sizes, pngs):
+        dim = 0 if s >= 256 else s                          # 0 means 256 in this format
+        entries += struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(data), offset)
+        offset += len(data)
+    return header + entries + b"".join(pngs)
+
+
 if __name__ == "__main__":
     for size in (180, 192, 512):
         with open(os.path.join(OUT, f"icon-{size}.png"), "wb") as f:
             f.write(make_png(size))
+    with open(os.path.join(OUT, "icon.ico"), "wb") as f:
+        f.write(make_ico())
     print("icons written to", os.path.abspath(OUT))
