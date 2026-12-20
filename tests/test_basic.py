@@ -10,7 +10,7 @@ os.environ["PM_OLLAMA_URL"] = "http://127.0.0.1:1"   # force the rule-based fall
 
 from people_memory import db                        # noqa: E402
 from people_memory.app import app                   # noqa: E402
-from people_memory.parser import extract_name_rules  # noqa: E402
+from people_memory.parser import extract_affiliation_rules, extract_name_rules  # noqa: E402
 
 
 class ParserTests(unittest.TestCase):
@@ -20,6 +20,17 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(extract_name_rules("Priya: wants to do derm"), "Priya")
         self.assertEqual(extract_name_rules("Met Sarah Chen at lab"), "Sarah Chen")
         self.assertIsNone(extract_name_rules("loves matcha"))
+
+    def test_affiliation_rules(self):
+        self.assertEqual(extract_affiliation_rules("met Sarah at the PDS mixer", "Sarah"), "PDS")
+        self.assertEqual(extract_affiliation_rules("Priya from UCSF dental", "Priya"), "UCSF")
+        self.assertEqual(extract_affiliation_rules("lena works at Google", "Lena"), "Google")
+        self.assertIsNone(extract_affiliation_rules("met Omar at the career fair", "Omar"))
+        self.assertIsNone(extract_affiliation_rules("talked to jason about MCAT prep", "Jason"))
+
+    def test_extract_name_endpoint_returns_affiliation(self):
+        r = app.test_client().post("/api/extract-name", json={"note": "met Sarah at the PDS mixer", "known": []})
+        self.assertEqual(r.get_json(), {"name": "Sarah", "affiliation": "PDS", "method": "rules"})
 
 
 class AppTests(unittest.TestCase):

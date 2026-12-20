@@ -49,7 +49,10 @@
         <h2>New note</h2>
         <form id="note-form">
           <textarea id="note" rows="3" required placeholder="met Sarah at the PDS mixer, pre-dent, loves matcha"></textarea>
-          <input id="note-name" placeholder="Name (optional, I'll figure it out)">
+          <div class="row">
+            <input id="note-name" placeholder="Name (optional)">
+            <input id="note-aff" placeholder="Affiliation (optional)">
+          </div>
           <div class="row">
             <button type="submit" id="save-btn">Save note</button>
             <button type="button" id="mic" class="secondary">🎙 Talk</button>
@@ -59,9 +62,14 @@
       </section>
       <section class="card">
         <form id="search-form" class="search">
-          <input id="q" placeholder="Search a name or anything in a note">
+          <input id="q" type="search" placeholder="Search people">
           <button type="submit">Search</button>
         </form>
+        <div class="chips" role="radiogroup" aria-label="Search in">
+          <label><input type="radio" name="field" value="all" checked> Everything</label>
+          <label><input type="radio" name="field" value="name"> Name</label>
+          <label><input type="radio" name="field" value="affiliation"> Affiliation</label>
+        </div>
         <ul id="people" class="people"></ul>
         <p id="people-empty" class="muted" hidden></p>
       </section>
@@ -70,7 +78,14 @@
     <!-- One person -->
     <div id="view-person" hidden>
       <section class="card">
-        <h2 id="person-name"></h2>
+        <div class="title-row">
+          <h2 id="person-name"></h2>
+          <button type="button" id="delete-person" class="danger">Delete person</button>
+        </div>
+        <form id="aff-form" class="search">
+          <input id="person-aff" placeholder="Affiliation, e.g. PDS, UCSF">
+          <button type="submit" class="secondary">Save</button>
+        </form>
         <form id="person-form">
           <textarea id="person-note" rows="2" required></textarea>
           <button type="submit">Add note</button>
@@ -99,6 +114,12 @@
       <p><a href="#/">← back</a></p>
     </section>
   </main>
+
+  <!-- Undo bar: appears for 10 seconds after any change -->
+  <div id="toast" class="toast" hidden>
+    <span id="toast-msg"></span>
+    <button type="button" id="toast-undo">Undo</button>
+  </div>
 
   <script src="config.js"></script>
   <script src="vendor/supabase.js"></script>

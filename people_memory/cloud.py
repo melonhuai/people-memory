@@ -55,16 +55,19 @@ class Cloud:
         return r.json() if r.content else None
 
     # ---- the three things the app does ----
-    def search_people(self, query=""):
-        return self._call("POST", "rpc/search_people", json={"q": query})
+    def search_people(self, query="", field="all"):
+        """field: 'all', 'name' or 'affiliation'."""
+        return self._call("POST", "rpc/search_people", json={"q": query, "field": field})
 
     def get_person(self, name):
         rows = self._call(
             "GET", "people",
-            params={"select": "id,name,notes(id,text,created_at)", "name": f"ilike.{name}",
+            params={"select": "id,name,affiliation,notes(id,text,created_at)", "name": f"ilike.{name}",
+                    "deleted_at": "is.null", "notes.deleted_at": "is.null",
                     "notes.order": "created_at.desc"},
         )
         return rows[0] if rows else None
 
-    def add_note(self, name, text):
-        return self._call("POST", "rpc/add_note", json={"p_name": name, "p_text": text})
+    def add_note(self, name, text, affiliation=None):
+        return self._call("POST", "rpc/add_note",
+                          json={"p_name": name, "p_text": text, "p_affiliation": affiliation})

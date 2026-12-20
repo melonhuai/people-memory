@@ -1,8 +1,8 @@
-// sw.js - makes the app installable and lets its screens load even on a bad connection.
+﻿// sw.js - makes the app installable and lets its screens load even on a bad connection.
 // It caches only the app's own files (HTML/JS/CSS/icons), never your notes.
 // Strategy "network first": always try the internet; use the saved copy if that fails.
 
-const CACHE = "pm-shell-v1";
+const CACHE = "pm-shell-v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "names.js", "config.js",
                "vendor/supabase.js", "manifest.json", "icon-192.png"];
 

@@ -13,7 +13,7 @@ import os
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 
 from . import db
-from .parser import extract_name
+from .parser import extract_details, extract_name
 
 app = Flask(__name__)
 # Flask needs a secret key to show one-time "flash" messages. Not a password; just random bytes.
@@ -144,8 +144,7 @@ def api_extract_name():
     known = [str(n) for n in (data.get("known") or [])][:5000]
     if not note:
         return jsonify({"error": "no note"}), 400
-    name, method = extract_name(note, known)
-    return jsonify({"name": name, "method": method})
+    return jsonify(extract_details(note, known))   # {"name", "affiliation", "method"}
 
 
 @app.get("/sw.js")

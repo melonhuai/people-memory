@@ -22,6 +22,19 @@ export function matchKnown(note, names) {
   return null;
 }
 
+// "at the PDS mixer" -> PDS, "from UCSF dental" -> UCSF. Only Capitalized/ACRONYM words
+// count, so "at the career fair" gives nothing.
+const AFF = /\b(?:at|from|of)\s+(?:the\s+)?((?:[A-Z][\w&'.\-]*)(?:\s+[A-Z][\w&'.\-]*)*)/g;
+const NOT_AFF = new Set([...NOT_NAMES, "Lunch", "Dinner", "Coffee", "Breakfast", "Party", "Mixer", "Event"]);
+
+export function affiliationByRules(note, name) {
+  for (const m of note.matchAll(AFF)) {
+    const aff = m[1].split(/\s+/).filter((w) => !NOT_AFF.has(w)).join(" ").replace(/^[ .,']+|[ .,']+$/g, "");
+    if (aff && (!name || aff.toLowerCase() !== name.toLowerCase())) return aff;
+  }
+  return null;
+}
+
 export function nameByRules(note) {
   let m = note.match(/^\s*([A-Za-z][\w'\- ]{0,40}?)\s*[:\-]\s/);
   if (m) return m[1].trim().split(/\s+/).map(cap).join(" ");

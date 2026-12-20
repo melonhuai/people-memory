@@ -207,3 +207,10 @@ git push                   # upload the snapshots to GitHub
 ```
 
 Each version is also **tagged** (`v1`, `v2`, `v3`, `v4`). To look at an old version: `git checkout v2`. To go back to the latest: `git checkout main`.
+
+## v5 part 2: affiliations, delete, undo
+
+- **Affiliation detection** (`parser.py`, `web/names.js`): one Ollama call now asks for *both* the name and the affiliation as JSON. Without the AI, a rule looks for `at / from / of` followed by Capitalized words: "at the **PDS** mixer" gives PDS, but "at the career fair" gives nothing because "career" is lowercase.
+- **Soft delete**: deleting doesn't erase the row. It just writes the time into `deleted_at`. Every query says "only rows where deleted_at is empty". Undo sets it back to empty. That's how Gmail's Undo works too. `add_note` empties anything in the trash for over 7 days.
+- **Undo bar** (`offerUndo` in `app.js`): every change hands it a small function that reverses that change. The function is stored in a variable (`undoFn`). Clicking Undo runs it; after 10 seconds it's thrown away. In JavaScript, functions are values you can store and pass around, just like numbers.
+- **Search by field**: `search_people(q, field)` in SQL checks the name, the affiliation, or (for "Everything") the note text too.

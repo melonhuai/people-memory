@@ -8,7 +8,7 @@
 // so this file only has to call it. Text is always inserted with textContent (never
 // innerHTML), so a note containing "<script>" is shown, not run.
 
-import { matchKnown, nameByRules } from "./names.js";
+import { affiliationByRules, matchKnown, nameByRules } from "./names.js";
 
 const cfg = window.PM_CONFIG || {};
 const $ = (id) => document.getElementById(id);
@@ -41,6 +41,33 @@ function friendly(err) {
   return m;
 }
 const pcUrl = () => (localStorage.getItem("pm_pc_url") || "").replace(/\/+$/, "");
+const nowIso = () => new Date().toISOString();
+
+// ---------- Undo ----------
+// Every change shows a bar for 10 seconds: "Deleted Sarah · Undo". The undo function is
+// remembered until the bar disappears or another change replaces it. Deletes are "soft"
+// (the database only stamps deleted_at), so undoing just clears the stamp.
+let undoFn = null, toastTimer = null;
+function offerUndo(message, fn) {
+  undoFn = fn;
+  $("toast-msg").textContent = message;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").hidden = true; undoFn = null; }, 10000);
+}
+$("toast-undo").onclick = async () => {
+  const fn = undoFn;
+  undoFn = null;
+  $("toast").hidden = true;
+  if (!fn) return;
+  try { await fn(); flash("Undone."); } catch (err) { flash("Couldn't undo: " + friendly(err)); }
+  route();
+};
+async function check(promise) {          // turn a Supabase {error} into a thrown error
+  const { data, error } = await promise;
+  if (error) throw error;
+  return data;
+}
 
 async function withTimeout(promise, ms) {
   let t;
@@ -55,7 +82,7 @@ async function route() {
   if (hash.startsWith("#/person/")) return showPerson(Number(hash.split("/")[2]));
   if (hash === "#/settings") return showSettings();
   show("home");
-  await loadPeople($("q").value);
+  await loadPeople($("q").value.trim());
 }
 window.addEventListener("hashchange", route);
 
@@ -103,8 +130,10 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 // ---------- people list + search ----------
+const searchField = () => document.querySelector('input[name="field"]:checked').value;
+
 async function loadPeople(q = "") {
-  const { data, error } = await sb.rpc("search_people", { q });
+  const { data, error } = await sb.rpc("search_people", { q, field: searchField() });
   if (error) return flash(friendly(error));
   if (!q) knownNames = data.map((p) => p.name);
   const ul = $("people");
@@ -113,8 +142,16 @@ async function loadPeople(q = "") {
     const li = document.createElement("li");
     const a = document.createElement("a");
     a.href = `#/person/${p.id}`;
-    const name = document.createElement("strong");
-    name.textContent = p.name;
+    const name = document.createElement("span");
+    const strong = document.createElement("strong");
+    strong.textContent = p.name;
+    name.append(strong);
+    if (p.affiliation) {
+      const aff = document.createElement("span");
+      aff.className = "aff";
+      aff.textContent = p.affiliation;
+      name.append(aff);
+    }
     const meta = document.createElement("span");
     meta.className = "muted";
     meta.textContent = `${p.note_count} note${p.note_count === 1 ? "" : "s"}` +
@@ -127,44 +164,59 @@ async function loadPeople(q = "") {
   $("people-empty").textContent = q ? "No matches." : "No people yet. Add your first note above.";
 }
 $("search-form").onsubmit = (e) => { e.preventDefault(); loadPeople($("q").value.trim()); };
-
-// ---------- who is this note about? ----------
-async function detectName(note) {
-  const known = matchKnown(note, knownNames);
-  if (known) return known;
+document.querySelectorAll('input[name="field"]').forEach((r) => (r.onchange = () => loadPeople($("q").value.trim())));
+// ---------- who is this note about, and where are they from? ----------
+async function detectDetails(note) {
+  let ai = {};
   if (pcUrl()) {                       // ask the PC's local AI (Ollama) if it's reachable
     try {
       const res = await withTimeout(fetch(pcUrl() + "/api/extract-name", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ note, known: knownNames }),
       }), 8000);
-      if (res.ok) { const { name } = await res.json(); if (name) return name; }
-    } catch { /* PC is off or unreachable: fall through to the rules */ }
+      if (res.ok) ai = await res.json();
+    } catch { /* PC is off or unreachable: use the rules */ }
   }
-  return nameByRules(note);
+  const name = matchKnown(note, knownNames) || ai.name || nameByRules(note);
+  const affiliation = ai.affiliation || affiliationByRules(note, name);
+  return { name, affiliation };
 }
 
-async function saveNote(note, name) {
-  name = name || (await detectName(note));
+// Saves a note; returns the person's id (or null). Offers Undo for the new note.
+async function saveNote(note, name, affiliation) {
+  if (!name || !affiliation) {
+    const found = await detectDetails(note);
+    name = name || found.name;
+    affiliation = affiliation || found.affiliation;
+  }
   if (!name) {
     flash("I couldn't tell who this note is about. Type their name and save again.");
     $("note-name").required = true;
     $("note-name").focus();
     return null;
   }
-  const { data: personId, error } = await sb.rpc("add_note", { p_name: name, p_text: note });
+  const { data, error } = await sb.rpc("add_note",
+    { p_name: name, p_text: note, p_affiliation: affiliation || null });
   if (error) { flash(friendly(error)); return null; }
-  flash(`Saved under ${name}.`);
-  return personId;
+  const { person_id, note_id, affiliation_before, new_person } = data;
+  offerUndo(`Saved under ${name}${affiliation ? ` (${affiliation})` : ""}.`, async () => {
+    await check(sb.from("notes").update({ deleted_at: nowIso() }).eq("id", note_id));
+    // A brand-new person goes away again; an existing one gets their old affiliation back.
+    await check(sb.from("people").update(new_person ? { deleted_at: nowIso() } : { affiliation: affiliation_before })
+      .eq("id", person_id));
+    if (new_person) location.hash = "#/";
+  });
+  return person_id;
 }
 
 $("note-form").onsubmit = async (e) => {
   e.preventDefault();
   $("save-btn").disabled = true;
   try {
-    const id = await saveNote($("note").value.trim(), $("note-name").value.trim());
+    const id = await saveNote($("note").value.trim(), $("note-name").value.trim(), $("note-aff").value.trim());
     if (id) {
-      $("note").value = ""; $("note-name").value = ""; $("note-name").required = false;
+      $("note").value = ""; $("note-name").value = ""; $("note-aff").value = "";
+      $("note-name").required = false;
       location.hash = `#/person/${id}`;
     }
   } finally { $("save-btn").disabled = false; }
@@ -174,8 +226,10 @@ $("note-form").onsubmit = async (e) => {
 let currentPerson = null;
 async function showPerson(id) {
   const { data, error } = await sb.from("people")
-    .select("id, name, notes(id, text, created_at)")
+    .select("id, name, affiliation, notes(id, text, created_at)")
     .eq("id", id)
+    .is("deleted_at", null)                               // person not in the trash
+    .is("notes.deleted_at", null)                         // only notes not in the trash
     .order("created_at", { referencedTable: "notes", ascending: false })
     .maybeSingle();
   if (error) return flash(friendly(error));
@@ -183,7 +237,15 @@ async function showPerson(id) {
   currentPerson = data;
   show("person");
   $("person-name").textContent = data.name;
+  $("person-aff").value = data.affiliation || "";
   $("person-note").placeholder = `Add another note about ${data.name}`;
+  if (!data.notes.length) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "No notes yet.";
+    $("person-notes").replaceChildren(p);
+    return;
+  }
   const box = $("person-notes");
   box.replaceChildren();
   for (const n of data.notes) {
@@ -198,10 +260,11 @@ async function showPerson(id) {
     del.className = "link";
     del.textContent = "delete";
     del.onclick = async () => {
-      if (!confirm("Delete this note?")) return;
-      const { error } = await sb.from("notes").delete().eq("id", n.id);
-      if (error) return flash(friendly(error));
-      showPerson(id);  // the database removes the person if this was their last note
+      try {
+        await check(sb.from("notes").update({ deleted_at: nowIso() }).eq("id", n.id));
+      } catch (err) { return flash(friendly(err)); }
+      offerUndo("Note deleted.", () => check(sb.from("notes").update({ deleted_at: null }).eq("id", n.id)));
+      showPerson(id);
     };
     div.append(when, p, del);
     box.append(div);
@@ -213,6 +276,29 @@ $("person-form").onsubmit = async (e) => {
     $("person-note").value = "";
     showPerson(currentPerson.id);
   }
+};
+
+$("aff-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const p = currentPerson, before = p.affiliation || "", after = $("person-aff").value.trim();
+  if (after === before) return;
+  try {
+    await check(sb.from("people").update({ affiliation: after }).eq("id", p.id));
+  } catch (err) { return flash(friendly(err)); }
+  offerUndo("Affiliation saved.", () => check(sb.from("people").update({ affiliation: before }).eq("id", p.id)));
+  showPerson(p.id);
+};
+
+$("delete-person").onclick = async () => {
+  const p = currentPerson;
+  try {
+    await check(sb.from("people").update({ deleted_at: nowIso() }).eq("id", p.id));
+  } catch (err) { return flash(friendly(err)); }
+  offerUndo(`Deleted ${p.name}.`, async () => {
+    await check(sb.from("people").update({ deleted_at: null }).eq("id", p.id));
+    location.hash = `#/person/${p.id}`;
+  });
+  location.hash = "#/";
 };
 
 // ---------- settings ----------

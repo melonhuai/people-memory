@@ -34,3 +34,18 @@ header { display: flex; justify-content: space-between; align-items: center; }
 label { display: block; margin-bottom: 4px; }
 code { font-size: .85em; }
 [hidden] { display: none !important; }
+
+.chips { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.chips label { border: 1px solid #8885; border-radius: 999px; padding: 4px 12px; font-size: .85rem; cursor: pointer; }
+.chips input { display: none; }
+.chips label:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #fff; }
+.aff { display: block; font-size: .8rem; color: var(--muted); }
+.title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.title-row h2 { margin: 0; }
+button.danger { background: transparent; color: #c0392b; border: 1px solid #c0392b; padding: 6px 10px; font-size: .85rem; }
+#aff-form { margin: 10px 0; }
+.toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 14px; background: #222; color: #fff; padding: 10px 12px 10px 16px;
+  border-radius: 12px; box-shadow: 0 6px 20px #0005; max-width: calc(100% - 24px); z-index: 10; }
+.toast button { background: transparent; color: #7fe0bd; font-weight: 700; padding: 6px 8px; }
+.toast span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

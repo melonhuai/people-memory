@@ -18,15 +18,24 @@ import requests
 OLLAMA_URL = os.environ.get("PM_OLLAMA_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.environ.get("PM_OLLAMA_MODEL", "qwen2.5:7b")
 
-PROMPT = """You extract the name of the person a personal note is about.
-The note was written by the user about someone they met. Never return the user themself ("I", "me").
-Reply with JSON only: {{"name": "<first name, or full name if given>"}}. If there is no person, reply {{"name": null}}.
+PROMPT = """You read a short personal note the user wrote about someone they met.
+Extract:
+- "name": the person the note is about (first name, or full name if given). Never the user ("I", "me").
+- "affiliation": the club, school, company, program or group that person belongs to or was met through,
+  written exactly as in the note (e.g. "PDS", "UCSF", "Google"). null if none is mentioned.
+Reply with JSON only, like {{"name": "Sarah", "affiliation": "PDS"}}. Use null for anything missing.
 
 Note: {note}"""
 
 
-def extract_name_ollama(note):
-    """Ask the local model. Returns a name, or None if Ollama is unavailable / unsure."""
+def _in_note(value, note):
+    """Sanity check: the model must not invent things that aren't in the note."""
+    return isinstance(value, str) and value.strip() and value.split()[0].lower() in note.lower()
+
+
+def ask_ollama(note):
+    """Ask the local model once for both. Returns (name, affiliation); (None, None) if Ollama
+    is off or unsure."""
     try:
         resp = requests.post(
             f"{OLLAMA_URL}/api/generate",
@@ -41,15 +50,19 @@ def extract_name_ollama(note):
         )
         resp.raise_for_status()
         answer = json.loads(resp.json()["response"])
-        name = answer.get("name")
-        if isinstance(name, str) and name.strip():
-            name = name.strip()
-            # Sanity check: the model must not invent a name that isn't in the note.
-            if name.split()[0].lower() in note.lower():
-                return name.title() if name.islower() else name
-    except (requests.RequestException, ValueError, KeyError):
-        pass  # Ollama not installed/running, or a weird reply -> use the rules instead
-    return None
+        name, aff = answer.get("name"), answer.get("affiliation")
+        name = name.strip() if _in_note(name, note) else None
+        if name and name.islower():
+            name = name.title()
+        aff = aff.strip() if _in_note(aff, note) else None
+        return name, aff
+    except (requests.RequestException, ValueError, KeyError, AttributeError):
+        return None, None  # Ollama not installed/running, or a weird reply -> use the rules
+
+
+def extract_name_ollama(note):
+    """Ask the local model. Returns a name, or None if Ollama is unavailable / unsure."""
+    return ask_ollama(note)[0]
 
 
 # Words that are capitalized but are NOT names.
@@ -98,19 +111,41 @@ def match_known(note, names):
     return None
 
 
-def extract_name(note, names=()):
-    """Main entry point. Returns (name or None, which method found it).
+# "at the PDS mixer" -> PDS, "from UCSF dental" -> UCSF, "of Google X" -> Google X.
+# Only Capitalized/ACRONYM words count, so "at the career fair" gives nothing.
+AFF_PATTERN = re.compile(r"\b(?:at|from|of)\s+(?:the\s+)?((?:[A-Z][\w&'.\-]*)(?:\s+[A-Z][\w&'.\-]*)*)")
+NOT_AFFILIATIONS = NOT_NAMES | {"Lunch", "Dinner", "Coffee", "Breakfast", "Party", "Mixer", "Event"}
 
-    `names` = people already in the database. Checking them first is fast, needs no AI,
-    and keeps 'sarah got into UCSF' filed under the Sarah you already have.
+
+def extract_affiliation_rules(note, name=None):
+    for m in AFF_PATTERN.finditer(note):
+        words = [w for w in m.group(1).split() if w not in NOT_AFFILIATIONS]
+        aff = " ".join(words).strip(" .,'")
+        if aff and (not name or aff.lower() != name.lower()):
+            return aff
+    return None
+
+
+def extract_details(note, names=()):
+    """Main entry point. Returns {"name", "affiliation", "method"}.
+
+    Order, cheapest first: a name you've already saved -> local AI (Ollama) -> rules.
+    `names` = people already saved, so 'sarah got into UCSF' stays with your Sarah.
     """
-    name = match_known(note, names)
-    if name:
-        return name, "known"
-    name = extract_name_ollama(note)
-    if name:
-        return name, "ollama"
-    name = extract_name_rules(note)
-    if name:
-        return name, "rules"
-    return None, None
+    ai_name, ai_aff = ask_ollama(note)
+    name, method = match_known(note, names), "known"
+    if not name:
+        name, method = ai_name, "ollama"
+    if not name:
+        name, method = extract_name_rules(note), "rules"
+    if not name:
+        method = None
+    affiliation = ai_aff if ai_aff and (not name or ai_aff.lower() != name.lower()) else \
+        extract_affiliation_rules(note, name)
+    return {"name": name, "affiliation": affiliation, "method": method}
+
+
+def extract_name(note, names=()):
+    """Returns (name or None, which method found it). Kept for older callers."""
+    d = extract_details(note, names)
+    return d["name"], d["method"]

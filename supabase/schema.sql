@@ -25,11 +25,15 @@ alter table public.app_limits enable row level security;   -- no policies = no c
 -------------------------------------------------------------------------------
 -- Tables
 -------------------------------------------------------------------------------
+-- deleted_at: "soft delete". Deleting only stamps the time, so Undo can bring it back.
+-- Things stay in the trash for 7 days, then add_note() clears them out for good.
 create table if not exists public.people (
-  id         bigint generated always as identity primary key,
-  user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  name       text not null check (char_length(name) between 1 and 80),
-  created_at timestamptz not null default now()
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  name        text not null check (char_length(name) between 1 and 80),
+  affiliation text not null default '' check (char_length(affiliation) <= 200),  -- e.g. "PDS, UCSF"
+  created_at  timestamptz not null default now(),
+  deleted_at  timestamptz
 );
 -- One "Sarah" per user, ignoring upper/lower case.
 create unique index if not exists people_user_name_idx on public.people (user_id, lower(name));
@@ -39,8 +43,15 @@ create table if not exists public.notes (
   user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
   person_id  bigint not null references public.people (id) on delete cascade,
   text       text not null check (char_length(text) >= 1),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  deleted_at timestamptz
 );
+-- If the tables already existed from an older version of this file, add the new columns.
+alter table public.people add column if not exists affiliation text not null default ''
+  check (char_length(affiliation) <= 200);
+alter table public.people add column if not exists deleted_at timestamptz;
+alter table public.notes  add column if not exists deleted_at timestamptz;
+
 create index if not exists notes_person_idx on public.notes (person_id, created_at desc);
 create index if not exists notes_user_idx   on public.notes (user_id);
 
@@ -111,62 +122,89 @@ drop trigger if exists notes_cap on public.notes;
 create trigger notes_cap before insert or update on public.notes
   for each row execute function public.enforce_note_cap();
 
--- When a person's last note is deleted, remove the person too.
-create or replace function public.cleanup_empty_person() returns trigger
-language plpgsql security invoker set search_path = '' as $$
-begin
-  delete from public.people p
-   where p.id = old.person_id
-     and not exists (select 1 from public.notes n where n.person_id = old.person_id);
-  return null;
-end $$;
-drop trigger if exists notes_cleanup on public.notes;
-create trigger notes_cleanup after delete on public.notes
-  for each row execute function public.cleanup_empty_person();
-
 -------------------------------------------------------------------------------
 -- Functions the web app and the MCP server call (they run as YOU, so RLS applies)
 -------------------------------------------------------------------------------
--- List people with note counts (security_invoker = RLS of the caller applies).
-create or replace view public.people_summary with (security_invoker = true) as
-  select p.id, p.name, count(n.id)::int as note_count, max(n.created_at) as last_seen
-    from public.people p
-    left join public.notes n on n.person_id = p.id
-   group by p.id, p.name;
+drop function if exists public.search_people(text);
+drop function if exists public.search_people(text, text);
+drop function if exists public.add_note(text, text);
+drop function if exists public.add_note(text, text, text);
+drop view if exists public.people_summary;
 
--- Search names AND note text. Empty search = everyone, most recent first.
-create or replace function public.search_people(q text default '')
+-- People that aren't in the trash, with how many (non-trashed) notes they have.
+create view public.people_summary with (security_invoker = true) as
+  select p.id, p.name, p.affiliation,
+         count(n.id)::int as note_count,
+         coalesce(max(n.created_at), p.created_at) as last_seen
+    from public.people p
+    left join public.notes n on n.person_id = p.id and n.deleted_at is null
+   where p.deleted_at is null
+   group by p.id, p.name, p.affiliation, p.created_at;
+
+-- Search. field = 'all' (name, affiliation and note text), 'name' or 'affiliation'.
+-- Empty search = everyone, most recently seen first.
+create function public.search_people(q text default '', field text default 'all')
 returns setof public.people_summary
 language sql stable security invoker set search_path = '' as $$
   select s.* from public.people_summary s
    where coalesce(q, '') = ''
-      or s.name ilike '%' || q || '%'
-      or exists (select 1 from public.notes n where n.person_id = s.id and n.text ilike '%' || q || '%')
-   order by s.last_seen desc nulls last;
+      or (field in ('all', 'name')        and s.name ilike '%' || q || '%')
+      or (field in ('all', 'affiliation') and s.affiliation ilike '%' || q || '%')
+      or (field = 'all' and exists (select 1 from public.notes n
+                                     where n.person_id = s.id and n.deleted_at is null
+                                       and n.text ilike '%' || q || '%'))
+   order by s.last_seen desc;
 $$;
 
--- Save a note under a name, creating the person if new. Returns the person's id.
-create or replace function public.add_note(p_name text, p_text text)
-returns bigint
+-- Save a note under a name (creating the person if new) and optionally add an affiliation.
+-- Returns {"person_id": .., "note_id": .., "affiliation_before": ..} so the app can Undo it.
+create function public.add_note(p_name text, p_text text, p_affiliation text default null)
+returns json
 language plpgsql security invoker set search_path = '' as $$
-declare pid bigint;
+declare
+  pid bigint; nid bigint; old_aff text; new_aff text; was_deleted timestamptz;
+  new_person boolean := false;
+  aff text := nullif(trim(coalesce(p_affiliation, '')), '');
 begin
   if coalesce(trim(p_name), '') = '' or coalesce(trim(p_text), '') = '' then
     raise exception 'A note needs both a name and some text.';
   end if;
-  select id into pid from public.people
+
+  -- Empty the trash: anything deleted more than 7 days ago is removed for good.
+  delete from public.notes  where user_id = auth.uid() and deleted_at < now() - interval '7 days';
+  delete from public.people where user_id = auth.uid() and deleted_at < now() - interval '7 days';
+
+  select id, affiliation, deleted_at into pid, old_aff, was_deleted from public.people
    where user_id = auth.uid() and lower(name) = lower(trim(p_name));
-  if pid is null then
-    insert into public.people (name) values (trim(p_name)) returning id into pid;
+  if pid is not null and was_deleted is not null then
+    -- That person is in the trash: start them fresh instead of bringing old notes back.
+    delete from public.people where id = pid;
+    pid := null;
   end if;
-  insert into public.notes (person_id, text) values (pid, trim(p_text));
-  return pid;
+  if pid is null then
+    insert into public.people (name, affiliation) values (trim(p_name), coalesce(aff, ''))
+      returning id into pid;
+    old_aff := '';
+    new_person := true;
+  elsif aff is not null and position(lower(aff) in lower(old_aff)) = 0 then
+    -- Add the new affiliation to what we already know: "PDS" + "UCSF" -> "PDS, UCSF"
+    new_aff := case when old_aff = '' then aff else old_aff || ', ' || aff end;
+    update public.people set affiliation = left(new_aff, 200) where id = pid;
+  end if;
+
+  insert into public.notes (person_id, text) values (pid, trim(p_text)) returning id into nid;
+  return json_build_object('person_id', pid, 'note_id', nid, 'affiliation_before', old_aff,
+                           'new_person', new_person);
 end $$;
 
 -- Only signed-in users may call these.
-revoke all on function public.search_people(text) from public, anon;
-revoke all on function public.add_note(text, text) from public, anon;
-grant execute on function public.search_people(text) to authenticated;
-grant execute on function public.add_note(text, text) to authenticated;
+revoke all on function public.search_people(text, text) from public, anon;
+revoke all on function public.add_note(text, text, text) from public, anon;
+grant execute on function public.search_people(text, text) to authenticated;
+grant execute on function public.add_note(text, text, text) to authenticated;
 revoke all on public.people_summary from anon;
 grant select on public.people_summary to authenticated;
+
+-- Remove the v5-draft trigger that hard-deleted empty people (soft delete replaces it).
+drop trigger if exists notes_cleanup on public.notes;
+drop function if exists public.cleanup_empty_person();

@@ -25,17 +25,18 @@ except ImportError:                    # mcp 1.x called it FastMCP
 
 # Allow `py path/to/mcp_server.py` (not just `-m`): make the package importable.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from people_memory.parser import extract_name  # noqa: E402
+from people_memory.parser import extract_details  # noqa: E402
 
 TIMEOUT = 120
 
 
 # ---------- backends: same three methods, two places the notes can live ----------
 class LocalBackend:
+    """The PC-only app (v1-v4) has no affiliations, so `field` and `affiliation` are ignored."""
     def __init__(self, base_url):
         self.base = base_url.rstrip("/")
 
-    def search_people(self, q):
+    def search_people(self, q, field="all"):
         r = requests.get(f"{self.base}/api/people", params={"q": q}, timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
@@ -44,7 +45,7 @@ class LocalBackend:
         r = requests.get(f"{self.base}/api/people/{requests.utils.quote(name)}", timeout=TIMEOUT)
         return r.json() if r.status_code == 200 else None
 
-    def add_note(self, note, name):
+    def add_note(self, note, name, affiliation=""):
         r = requests.post(f"{self.base}/api/notes", json={"note": note, "name": name}, timeout=TIMEOUT)
         if r.status_code == 400:
             return None
@@ -58,20 +59,22 @@ class CloudBackend:
         self.cloud = Cloud(os.environ["PM_SUPABASE_URL"], os.environ["PM_SUPABASE_KEY"],
                            os.environ["PM_EMAIL"], os.environ["PM_PASSWORD"])
 
-    def search_people(self, q):
-        return self.cloud.search_people(q)
+    def search_people(self, q, field="all"):
+        return self.cloud.search_people(q, field)
 
     def get_person(self, name):
         return self.cloud.get_person(name)
 
-    def add_note(self, note, name):
-        if not name:
+    def add_note(self, note, name, affiliation=""):
+        if not name or not affiliation:
             known = [p["name"] for p in self.cloud.search_people("")]
-            name, _ = extract_name(note, known)   # known names -> local Ollama (if on) -> rules
+            found = extract_details(note, known)   # known names -> local Ollama (if on) -> rules
+            name = name or found["name"]
+            affiliation = affiliation or found["affiliation"]
             if not name:
                 return None
-        self.cloud.add_note(name, note)
-        return name
+        self.cloud.add_note(name, note, affiliation or None)
+        return name + (f" ({affiliation})" if affiliation else "")
 
 
 backend = CloudBackend() if os.environ.get("PM_SUPABASE_URL") else \
@@ -87,15 +90,22 @@ server = Server(
 )
 
 
+def _label(p):
+    return p["name"] + (f" [{p['affiliation']}]" if p.get("affiliation") else "")
+
+
 @server.tool()
-def search_people(query: str = "") -> str:
-    """Find people by name or by anything written in their notes (e.g. 'matcha', 'UCSF').
+def search_people(query: str = "", search_in: str = "all") -> str:
+    """Find people. search_in: 'all' (name, affiliation and note text, e.g. 'matcha'),
+    'name', or 'affiliation' (club, school, company, e.g. 'PDS' or 'UCSF').
     Leave query empty to list everyone."""
-    people = backend.search_people(query) or []
+    if search_in not in ("all", "name", "affiliation"):
+        search_in = "all"
+    people = backend.search_people(query, search_in) or []
     if not people:
         return "No matching people."
     return "\n".join(
-        f"- {p['name']} ({p['note_count']} notes, last {str(p['last_seen'])[:10]})" for p in people
+        f"- {_label(p)} ({p['note_count']} notes, last {str(p['last_seen'])[:10]})" for p in people
     )
 
 
@@ -107,15 +117,15 @@ def get_person(name: str) -> str:
         matches = backend.search_people(name) or []
         hint = ", ".join(m["name"] for m in matches[:5])
         return f"No one named {name!r}." + (f" Did you mean: {hint}?" if hint else "")
-    lines = [f"# {p['name']}"] + [f"- {n['created_at'][:10]}: {n['text']}" for n in p["notes"]]
+    lines = [f"# {_label(p)}"] + [f"- {n['created_at'][:10]}: {n['text']}" for n in p["notes"]]
     return "\n".join(lines)
 
 
 @server.tool()
-def add_note(note: str, name: str = "") -> str:
-    """Save a note about a person, dated today. If name is empty, it works out who the
-    note is about (e.g. 'met Sarah at the PDS mixer, loves matcha' -> Sarah)."""
-    saved_as = backend.add_note(note, name)
+def add_note(note: str, name: str = "", affiliation: str = "") -> str:
+    """Save a note about a person, dated today. If name/affiliation are empty, it works them
+    out (e.g. 'met Sarah at the PDS mixer, loves matcha' -> Sarah, PDS)."""
+    saved_as = backend.add_note(note, name, affiliation)
     if not saved_as:
         return "Couldn't tell who this is about. Call add_note again with the name."
     return f"Saved under {saved_as}."

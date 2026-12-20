@@ -78,6 +78,8 @@ Tap **🎙 Talk**, say your note, tap **Stop**. The recording goes to the PC, wh
 - **Hosting:** any free static host, such as Cloudflare Pages. `web/` is plain HTML/JS with no build step.
 - **Privacy:** Row Level Security in the database means each account can only ever see its own notes.
 - **Caps** (in `supabase/schema.sql`, table `app_limits`): 25 accounts, 2,000 people and 10,000 notes per account, 2,000 characters per note. When a cap is hit, the app says so and refuses. Change them with e.g. `update app_limits set max_users = 50;`.
+- **Affiliations:** each person can have an affiliation (club, school, company). It's picked up from the note ("met Sarah at the **PDS** mixer") or typed in, and new ones are added on ("PDS, UCSF"). Search by **Everything**, **Name** or **Affiliation**.
+- **Delete + Undo:** delete a note or a whole person. Every save, edit and delete shows an **Undo** bar for 10 seconds. Deleted things go to a hidden trash and are removed for good after 7 days.
 - **Your PC as a helper (optional):** in the app's settings, enter your PC's Tailscale address. While the PC is on, voice notes use its Whisper and names use its Ollama. When it's off, typing, the phone keyboard's 🎤 dictation and rule-based names still work.
 
 ### Setup
@@ -202,6 +204,7 @@ tests/          automated checks
 - 2026-12-20: v4. MCP server with search_people, get_person and add_note tools.
 - 2026-12-20: App shortcuts (Desktop, Start menu, start at login), service worker and offline page.
 - 2026-12-20: v5 (built, not yet deployed). Cloud version: Supabase login + database with RLS and hard free-plan caps, static web app, PC as optional AI helper, MCP cloud mode.
+- 2026-12-20: v5 (part 2). Affiliations (auto-detected by rules or Ollama), search by name or affiliation, delete person, Undo for every change (soft delete, 7-day trash).
 
 ---
 
