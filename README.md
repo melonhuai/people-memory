@@ -6,6 +6,8 @@ Type `met Sarah at the PDS mixer, pre-dent, loves matcha` and it files the note 
 
 Everything runs on your own computer. Notes are stored in a local SQLite file (`data/people.db`), and the optional AI name-detection uses a free local model through [Ollama](https://ollama.com). No paid APIs and no cloud.
 
+New to the code? [LEARNING.md](LEARNING.md) explains how every part works, in plain English.
+
 ## Run it (Windows)
 
 ```powershell
@@ -54,6 +56,53 @@ Tap **🎙 Talk**, say your note, tap **Stop**. The recording goes to the PC, wh
 - Pick a different model size with `PM_WHISPER_MODEL` (`base` is faster, `medium` is more accurate).
 - Browsers only allow the mic on `https://` pages or on `localhost`, so on the iPhone use the Tailscale `https://` address.
 
+## Let other AI assistants use it (MCP server)
+
+`people_memory/mcp_server.py` is an [MCP](https://modelcontextprotocol.io) server. Any MCP-capable AI app (Claude Desktop, Claude Code, Cursor, ...) can then use three tools:
+
+| Tool | What it does |
+|---|---|
+| `search_people(query)` | Find people by name or anything in their notes. Empty query lists everyone. |
+| `get_person(name)` | All notes about one person, newest first |
+| `add_note(note, name?)` | Save a note. The name is detected if you leave it out. |
+
+The MCP server talks to the web app's JSON API, so the web app has to be running. On another device, point it at the Tailscale address with `PM_URL`.
+
+**On the PC, Claude Desktop** (`%APPDATA%\Claude\claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "people-memory": {
+      "command": "py",
+      "args": ["C:\\path\\to\\people-memory\\people_memory\\mcp_server.py"]
+    }
+  }
+}
+```
+
+**On the Mac, Claude Desktop** (`~/Library/Application Support/Claude/claude_desktop_config.json`). Clone the repo on the Mac and run `python3 -m pip install mcp requests` first:
+
+```json
+{
+  "mcpServers": {
+    "people-memory": {
+      "command": "python3",
+      "args": ["/Users/you/people-memory/people_memory/mcp_server.py"],
+      "env": { "PM_URL": "https://my-pc.tailXXXX.ts.net" }
+    }
+  }
+}
+```
+
+**Claude Code:**
+
+```powershell
+claude mcp add people-memory -- py C:\path\to\people-memory\people_memory\mcp_server.py
+```
+
+Then ask things like "what do I know about Sarah?" or "remember that Jason plays tennis".
+
 ## Settings (environment variables)
 
 | Variable | Default | What it does |
@@ -64,6 +113,7 @@ Tap **🎙 Talk**, say your note, tap **Stop**. The recording goes to the PC, wh
 | `PM_OLLAMA_URL` | `http://localhost:11434` | Ollama address |
 | `PM_OLLAMA_MODEL` | `qwen2.5:7b` | Model for name detection |
 | `PM_WHISPER_MODEL` | `small` | Whisper model size for voice notes |
+| `PM_URL` | `http://127.0.0.1:5000` | Where the MCP server finds the web app |
 
 ## Privacy
 
@@ -82,6 +132,8 @@ people_memory/
   app.py        web routes (Flask) + JSON API
   db.py         SQLite storage
   parser.py     figures out who a note is about
+  transcribe.py voice -> text with local Whisper (v3)
+  mcp_server.py tools for other AI assistants (v4)
   templates/    HTML pages
   static/       CSS
 tests/          automated checks
@@ -92,13 +144,14 @@ tests/          automated checks
 - [x] v1: web app on the PC, SQLite, auto name detection
 - [x] v2: use it from Mac and iPhone over Tailscale
 - [x] v3: voice notes, transcribed locally with Whisper
-- [ ] v4: MCP server so other AI assistants can read and add notes
+- [x] v4: MCP server so other AI assistants can read and add notes
 
 ## Progress log
 
 - 2026-12-20: v1 works. Add notes, auto-detect names (Ollama or rules), search, delete.
 - 2026-12-20: v2. Tailscale serve setup, start script, waitress server, iPhone home-screen icon.
 - 2026-12-20: v3. Voice notes: record in the browser, transcribe with faster-whisper on the GPU, review, save.
+- 2026-12-20: v4. MCP server with search_people, get_person and add_note tools.
 
 ---
 

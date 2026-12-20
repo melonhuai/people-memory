@@ -1,0 +1,160 @@
+# How people-memory works (plain English)
+
+A guide to the code, one version at a time. Read it with the files open next to it.
+
+---
+
+## v1: the web app
+
+### The big picture
+
+```
+you type a note in the browser
+        │  (the browser sends it to the PC: "POST /add")
+        ▼
+app.py        receives it, asks parser.py "who is this about?"
+parser.py     answers "Sarah" (known names → Ollama AI → simple rules)
+db.py         saves (Sarah, the note, today's date) into data/people.db
+        │
+        ▼
+the browser is sent to Sarah's page, which lists all her notes
+```
+
+### `db.py`: storing things
+
+- **SQLite** is a database that lives in a single file. Python includes it (`import sqlite3`), so there's nothing to install.
+- There are **two tables**, like two spreadsheets:
+  - `people`: one row per person (`id`, `name`)
+  - `notes`: one row per note (`id`, `person_id`, `text`, `created_at`)
+  - `person_id` says which person a note belongs to. This link is called a *foreign key*. Splitting the data this way means "Sarah" is stored once, however many notes she has.
+- `COLLATE NOCASE` means "sarah" and "Sarah" count as the same name.
+- **The `?` placeholders** in SQL (`WHERE name = ?`) matter. Never glue user text into SQL with an f-string. A note containing `'); DROP TABLE notes; --` would then run as a command. That attack is called *SQL injection*.
+- `connect()` is a **context manager**, which is what lets you write `with connect() as conn:`. It opens the database, and when the `with` block ends it saves (commits) and closes it, or undoes the changes (rollback) if something crashed.
+  - We found a real bug here. Python's own `with sqlite3.connect(...)` commits but does **not** close the connection. The tests caught it as `ResourceWarning: unclosed database`, which is why we wrote our own.
+
+### `parser.py`: finding the name
+
+It tries three things in order, cheapest first:
+
+1. **Known names.** If the note says "sarah got into UCSF" and Sarah is already saved, use her. No AI needed. (Another bug the tests caught: without this step, "UCSF" confused the rules.)
+2. **Ollama.** It sends the note to a local AI model (`qwen2.5:7b`) on your GPU with a prompt asking for JSON like `{"name": "Sarah"}`.
+   - `"format": "json"` makes Ollama return valid JSON.
+   - `temperature: 0` gives the same answer every time, with no creativity.
+   - A sanity check follows: if the model returns a name that isn't actually in the note, we ignore it, because AI models sometimes make things up.
+3. **Rules (regular expressions).** These handle `Name: ...`, "met X / talked to X / with X", and otherwise take the first capitalized word that isn't a common word.
+
+If all three fail, the page asks you to type the name.
+
+`try: ... except: pass` around the Ollama call means "if Ollama is off, quietly move on to the rules." The app still works without the AI.
+
+### `app.py`: the web server
+
+- **Flask** maps URLs to Python functions. `@app.get("/")` means "when the browser asks for `/`, run `home()`."
+- **GET vs POST.** GET reads things (viewing a page, searching). POST changes things (saving or deleting a note).
+- After saving, we **redirect** to the person's page. That way, refreshing the browser doesn't save the note twice. This pattern is called *Post/Redirect/Get*.
+- `flash("Saved under Sarah.")` shows a message once, on the next page.
+- The `/api/...` routes return **JSON** instead of HTML. JSON is data for programs rather than people. v4 is built on these.
+
+### `templates/` and `static/`
+
+- Templates are HTML with gaps that **Jinja** fills in: `{{ person.name }}` inserts a value and `{% for n in person.notes %}` repeats a block. `base.html` is the shared frame, and the other pages "extend" it.
+- Jinja **escapes** text automatically, so a note containing `<script>` is shown as text instead of being run. That protects against an attack called *XSS*.
+- `style.css` is plain CSS. `@media (prefers-color-scheme: dark)` gives you dark mode for free.
+
+### `tests/test_basic.py`
+
+- Automated checks. Run them with `py -m unittest discover tests`.
+- They use a **temporary database**, so your real notes are never touched.
+- They point Ollama at a dead address so the tests run fast and give the same result every time.
+
+**Best practices from v1:** use parameterized SQL (`?`), always close what you open (context managers), and write tests that catch bugs before you do.
+
+---
+
+## v2: using it from your Mac and iPhone
+
+### Why Tailscale and not "just open a port"?
+
+- The app listens on `127.0.0.1`, which means *only this PC*. If it listened on `0.0.0.0` instead, anyone on the same dorm or café Wi-Fi could open your notes.
+- **Tailscale** builds a private, encrypted network between *your own* devices, wherever they are.
+- `tailscale serve --bg 5000` says: "on my private network, serve `https://my-pc.....ts.net` and forward it to this PC's port 5000." The app stays private, and you get **HTTPS**, which v3 needs (phones only allow the mic on https pages).
+
+### What changed in the code
+
+- `waitress`: Flask's built-in server is meant for testing. Waitress is a small, sturdier server for running it day to day.
+- `manifest.json`, the `apple-touch-icon` tag and the `icon-*.png` files let the iPhone's "Add to Home Screen" give the app a real icon and open it full-screen like an app.
+- `scripts/make_icon.py` draws the icon **pixel by pixel** using only the standard library. A PNG is a header, then compressed rows of RGB pixels, then an end marker. It's a fun look at how image files work.
+- `scripts/start.ps1` is a one-click start: it runs `tailscale serve`, then starts the app.
+
+**Best practice:** expose the smallest surface you can. The app listens only on localhost, and a trusted tool (Tailscale) handles the network.
+
+---
+
+## v3: voice
+
+### The flow
+
+```
+iPhone/Mac browser                      PC
+───────────────────                     ──────────────────────────
+tap 🎙 → MediaRecorder records
+tap ■  → upload audio  ───────────────► /api/transcribe (app.py)
+                                         transcribe.py → Whisper on GPU
+note box gets the text ◄─────────────── {"text": "Met Jason at ..."}
+you fix typos, tap Save  ─────────────► the same save as v1
+```
+
+### `static/voice.js` (JavaScript runs in the browser, not on the PC)
+
+- `navigator.mediaDevices.getUserMedia({audio: true})` asks for the mic.
+- `MediaRecorder` records it. Chrome records `webm` and Safari records `mp4`, and `pickType()` chooses what this browser supports.
+- `fetch("/api/transcribe", {method: "POST", body: form})` uploads the recording and waits for the text.
+- It **fills the box instead of saving right away**, because speech-to-text sometimes mishears names, and you get to fix them first.
+
+### `transcribe.py`
+
+- **faster-whisper** is OpenAI's open-source Whisper, re-packaged to run about 4× faster. It's free and works offline after the first model download.
+- **Loads once, keeps it in memory.** Loading takes a few seconds. After that, each note takes about a second on the 1080 Ti.
+- **int8 on the GPU.** The GTX 10-series is slow at "float16" math but fast at "int8", so we ask for int8 when the card supports it.
+- `os.add_dll_directory(...)` is a Windows detail. The CUDA libraries installed by pip sit in folders Windows doesn't search, so we point Windows at them.
+- If the GPU fails, it **falls back to the CPU**. It's slower, but it never crashes.
+- `threading.Lock()`: if two recordings arrive at once, they take turns, because they share the GPU's memory.
+- Recordings are written to a temp file, transcribed, then **deleted**.
+
+### Bugs we hit along the way
+
+1. The model download froze at 0 bytes. The download library got stuck while the plain `curl` command worked, so we downloaded the file with curl into the cache folder.
+2. `open() got an unexpected keyword argument 'metadata_errors'`. The newest PyAV (the audio decoder) changed its API, and faster-whisper hadn't caught up. The fix is to pin `av<16` in `requirements.txt`. **Lesson:** "pin" versions that are known to work, so an update somewhere else doesn't break your app.
+
+---
+
+## v4: MCP, letting other AIs use your notes
+
+### What MCP is
+
+**MCP (Model Context Protocol)** is a standard "plug" for AI apps. A program lists **tools**, each with a name, a description and inputs. An AI app (Claude Desktop, Claude Code, Cursor, ...) reads that list and calls the tools when they're useful.
+
+### `mcp_server.py`
+
+- `@server.tool()` on a normal Python function turns it into a tool. The function's **docstring becomes the description the AI reads**, and its **type hints** (`name: str`) become the inputs. Write docstrings as if you were explaining the tool to a new teammate.
+- The three tools are `search_people`, `get_person` and `add_note`.
+- It **calls the web app's `/api` routes** over HTTP instead of opening the database directly. That means:
+  - one place (the web app) owns the database, so there are no two programs writing to it at once
+  - it works from the Mac too: set `PM_URL` to the Tailscale address.
+- **stdio transport.** The AI app starts this script and they talk through its input and output streams, like a text conversation in the terminal.
+- `instructions=` tells the AI *when* to use the tools: look someone up before you talk to them, and add notes only when asked.
+- The import tries the new name (`MCPServer`, mcp 2.x) and falls back to the old one (`FastMCP`, mcp 1.x), so it works with either.
+
+**Best practice:** build one solid API, then put different front ends on top: the web page, the phone, and an AI assistant all go through the same routes.
+
+---
+
+## Git, in three commands
+
+```powershell
+git add -A                 # stage: "these are the changes I want to save"
+git commit -m "message"    # save a snapshot with a description
+git push                   # upload the snapshots to GitHub
+```
+
+Each version is also **tagged** (`v1`, `v2`, `v3`, `v4`). To look at an old version: `git checkout v2`. To go back to the latest: `git checkout main`.

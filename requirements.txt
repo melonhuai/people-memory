@@ -5,3 +5,6 @@ waitress>=3.0
 # v3 voice: local Whisper
 faster-whisper>=1.1
 av>=11,<16          # newer PyAV versions break faster-whisper's audio decoding
+
+# v4: MCP server for other AI assistants
+mcp>=1.2
