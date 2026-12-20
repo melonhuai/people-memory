@@ -1,0 +1,19 @@
+# Your private notes: NEVER commit these
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+recordings/
+*.wav
+*.webm
+*.m4a
+
+# Secrets
+.env
+
+# Python clutter
+__pycache__/
+*.pyc
+.venv/
+venv/

@@ -1,0 +1,26 @@
+:root { --bg: #f6f5f2; --card: #fff; --ink: #1d1d1f; --muted: #6e6e73; --accent: #2f6f5e; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161616; --card: #222; --ink: #eee; --muted: #9a9a9f; --accent: #6fc3a8; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; }
+header { padding: 14px 16px; }
+.logo { color: var(--accent); font-weight: 700; text-decoration: none; font-size: 1.1rem; }
+main { max-width: 640px; margin: 0 auto; padding: 0 12px 40px; }
+.card { background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 14px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+h2 { margin: 0 0 10px; font-size: 1.2rem; }
+textarea, input { width: 100%; font: inherit; padding: 10px 12px; margin-bottom: 8px;
+  border: 1px solid #ccc4; border-radius: 10px; background: transparent; color: inherit; }
+button { font: inherit; padding: 10px 16px; border: 0; border-radius: 10px;
+  background: var(--accent); color: #fff; cursor: pointer; }
+button.link { background: none; color: var(--muted); padding: 0; font-size: .85rem; }
+.search { display: flex; gap: 8px; } .search input { margin: 0; }
+.people { list-style: none; padding: 0; margin: 12px 0 0; }
+.people a { display: flex; justify-content: space-between; gap: 8px; padding: 10px 2px;
+  border-bottom: 1px solid #8882; color: inherit; text-decoration: none; }
+.muted { color: var(--muted); font-size: .85rem; }
+.note { padding: 8px 0; border-bottom: 1px solid #8882; } .note p { margin: 2px 0 4px; }
+.flash { background: #2f6f5e22; padding: 8px 12px; border-radius: 10px; }
+a { color: var(--accent); }

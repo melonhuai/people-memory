@@ -1,0 +1,45 @@
+"""Quick checks. Run with:  py -m unittest discover tests
+Uses a throwaway database folder so your real notes are never touched."""
+
+import os
+import tempfile
+import unittest
+
+os.environ["PM_DATA_DIR"] = tempfile.mkdtemp()
+os.environ["PM_OLLAMA_URL"] = "http://127.0.0.1:1"   # force the rule-based fallback in tests
+
+from people_memory import db                        # noqa: E402
+from people_memory.app import app                   # noqa: E402
+from people_memory.parser import extract_name_rules  # noqa: E402
+
+
+class ParserTests(unittest.TestCase):
+    def test_rules(self):
+        self.assertEqual(extract_name_rules("met Sarah at the PDS mixer, pre-dent, loves matcha"), "Sarah")
+        self.assertEqual(extract_name_rules("talked to jason about MCAT prep"), "Jason")
+        self.assertEqual(extract_name_rules("Priya: wants to do derm"), "Priya")
+        self.assertEqual(extract_name_rules("Met Sarah Chen at lab"), "Sarah Chen")
+        self.assertIsNone(extract_name_rules("loves matcha"))
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app.test_client()
+
+    def test_add_and_search(self):
+        r = self.client.post("/add", data={"note": "met Sarah at the PDS mixer, pre-dent, loves matcha"})
+        self.assertEqual(r.status_code, 302)
+        self.client.post("/add", data={"note": "sarah got into UCSF!"})
+        p = db.get_person(name="Sarah")
+        self.assertEqual(len(p["notes"]), 2)   # same person, case-insensitive
+        page = self.client.get("/?q=matcha").get_data(as_text=True)
+        self.assertIn("Sarah", page)
+
+    def test_api(self):
+        r = self.client.post("/api/notes", json={"note": "met Omar at career fair"})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(self.client.get("/api/people/omar").get_json()["name"], "Omar")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h2>New note</h2>
+  <form method="post" action="{{ url_for('add') }}" id="note-form">
+    <textarea name="note" id="note" rows="3" required
+      placeholder="met Sarah at the PDS mixer, pre-dent, loves matcha">{{ pending_note or '' }}</textarea>
+    <input name="name" placeholder="Name (optional, I'll figure it out)"
+      {% if pending_note %}autofocus required{% endif %}>
+    <button type="submit">Save note</button>
+  </form>
+</section>
+
+<section class="card">
+  <form method="get" action="{{ url_for('home') }}" class="search">
+    <input name="q" value="{{ query }}" placeholder="Search a name or anything in a note">
+    <button type="submit">Search</button>
+  </form>
+  {% if people %}
+    <ul class="people">
+      {% for p in people %}
+        <li><a href="{{ url_for('person', person_id=p.id) }}">
+          <strong>{{ p.name }}</strong>
+          <span class="muted">{{ p.note_count }} note{{ '' if p.note_count == 1 else 's' }}
+            {% if p.last_seen %}· last {{ p.last_seen[:10] }}{% endif %}</span>
+        </a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">{{ 'No matches.' if query else 'No people yet. Add your first note above.' }}</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ person.name }} · people-memory{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{{ person.name }}</h2>
+  <form method="post" action="{{ url_for('add') }}">
+    <input type="hidden" name="name" value="{{ person.name }}">
+    <textarea name="note" rows="2" required placeholder="Add another note about {{ person.name }}"></textarea>
+    <button type="submit">Add note</button>
+  </form>
+</section>
+
+<section class="card">
+  {% for n in person.notes %}
+    <div class="note">
+      <div class="muted">{{ n.created_at[:10] }} {{ n.created_at[11:16] }}</div>
+      <p>{{ n.text }}</p>
+      <form method="post" action="{{ url_for('delete_note', note_id=n.id) }}"
+            onsubmit="return confirm('Delete this note?')">
+        <input type="hidden" name="person_id" value="{{ person.id }}">
+        <button class="link">delete</button>
+      </form>
+    </div>
+  {% endfor %}
+</section>
+<p><a href="{{ url_for('home') }}">← all people</a></p>
+{% endblock %}
