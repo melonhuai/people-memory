@@ -40,6 +40,9 @@ class AppTests(unittest.TestCase):
         self.assertEqual(r.status_code, 201)
         self.assertEqual(self.client.get("/api/people/omar").get_json()["name"], "Omar")
 
+    def test_transcribe_needs_audio(self):
+        self.assertEqual(self.client.post("/api/transcribe").status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

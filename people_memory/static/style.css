@@ -24,3 +24,7 @@ button.link { background: none; color: var(--muted); padding: 0; font-size: .85r
 .note { padding: 8px 0; border-bottom: 1px solid #8882; } .note p { margin: 2px 0 4px; }
 .flash { background: #2f6f5e22; padding: 8px 12px; border-radius: 10px; }
 a { color: var(--accent); }
+.row { display: flex; gap: 8px; }
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.recording { background: #c0392b; color: #fff; border-color: #c0392b; }
+button:disabled { opacity: .5; }

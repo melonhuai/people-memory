@@ -18,6 +18,7 @@ from .parser import extract_name
 app = Flask(__name__)
 # Flask needs a secret key to show one-time "flash" messages. Not a password; just random bytes.
 app.secret_key = os.environ.get("PM_SECRET_KEY", os.urandom(16).hex())
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024   # refuse uploads over 25 MB (~20 min of voice)
 
 
 @app.get("/")
@@ -85,6 +86,22 @@ def api_add_note():
         return jsonify({"error": "need a note, and a name if it can't be detected"}), 400
     person_id = db.add_note(name, note)
     return jsonify(db.get_person(person_id=person_id)), 201
+
+
+@app.post("/api/transcribe")
+def api_transcribe():
+    """v3: receive a voice recording, return the words. The page then puts the text in
+    the note box so you can fix any mistakes before saving."""
+    audio = request.files.get("audio")
+    if not audio:
+        return jsonify({"error": "no audio uploaded"}), 400
+    try:
+        from .transcribe import transcribe_bytes
+    except ImportError:
+        return jsonify({"error": "voice needs faster-whisper: py -m pip install faster-whisper"}), 501
+    suffix = os.path.splitext(audio.filename or "")[1] or ".webm"
+    text = transcribe_bytes(audio.read(), suffix=suffix)
+    return jsonify({"text": text})
 
 
 @app.get("/health")

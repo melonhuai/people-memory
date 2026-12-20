@@ -7,7 +7,11 @@
       placeholder="met Sarah at the PDS mixer, pre-dent, loves matcha">{{ pending_note or '' }}</textarea>
     <input name="name" placeholder="Name (optional, I'll figure it out)"
       {% if pending_note %}autofocus required{% endif %}>
-    <button type="submit">Save note</button>
+    <div class="row">
+      <button type="submit">Save note</button>
+      <button type="button" id="mic" class="secondary" aria-label="Record a voice note">🎙 Talk</button>
+    </div>
+    <p id="mic-status" class="muted"></p>
   </form>
 </section>
 
@@ -31,3 +35,4 @@
   {% endif %}
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='voice.js') }}"></script>{% endblock %}

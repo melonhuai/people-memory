@@ -45,6 +45,15 @@ One-time setup:
 
 All devices share the same notes, since there's only one database (on the PC). The PC has to be on and running the app.
 
+## Voice notes (local Whisper)
+
+Tap **🎙 Talk**, say your note, tap **Stop**. The recording goes to the PC, where [faster-whisper](https://github.com/SYSTRAN/faster-whisper) turns it into text on the GPU. The text lands in the note box so you can fix any mistakes, then you save it as usual. Recordings are deleted right after transcription.
+
+- The first transcription downloads the Whisper model (~480 MB for `small`). After that it works offline.
+- NVIDIA GPU: install the CUDA libraries with `py -m pip install nvidia-cublas-cu12 nvidia-cudnn-cu12` and it runs on the GPU (a GTX 1080 Ti does a short note in about a second). Without them it runs on the CPU, which is slower but works.
+- Pick a different model size with `PM_WHISPER_MODEL` (`base` is faster, `medium` is more accurate).
+- Browsers only allow the mic on `https://` pages or on `localhost`, so on the iPhone use the Tailscale `https://` address.
+
 ## Settings (environment variables)
 
 | Variable | Default | What it does |
@@ -54,6 +63,7 @@ All devices share the same notes, since there's only one database (on the PC). T
 | `PM_PORT` | `5000` | Port |
 | `PM_OLLAMA_URL` | `http://localhost:11434` | Ollama address |
 | `PM_OLLAMA_MODEL` | `qwen2.5:7b` | Model for name detection |
+| `PM_WHISPER_MODEL` | `small` | Whisper model size for voice notes |
 
 ## Privacy
 
@@ -81,13 +91,14 @@ tests/          automated checks
 
 - [x] v1: web app on the PC, SQLite, auto name detection
 - [x] v2: use it from Mac and iPhone over Tailscale
-- [ ] v3: voice notes, transcribed locally with Whisper
+- [x] v3: voice notes, transcribed locally with Whisper
 - [ ] v4: MCP server so other AI assistants can read and add notes
 
 ## Progress log
 
 - 2026-12-20: v1 works. Add notes, auto-detect names (Ollama or rules), search, delete.
 - 2026-12-20: v2. Tailscale serve setup, start script, waitress server, iPhone home-screen icon.
+- 2026-12-20: v3. Voice notes: record in the browser, transcribe with faster-whisper on the GPU, review, save.
 
 ---
 
