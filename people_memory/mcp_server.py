@@ -1,20 +1,20 @@
-"""mcp_server.py - v4: let other AI assistants (Claude Desktop, Claude Code, Cursor, ...)
+"""mcp_server.py - let other AI assistants (Claude Desktop, Claude Code, Cursor, ...)
 read and add notes through MCP, the Model Context Protocol.
 
 MCP in one sentence: a standard way for an AI app to discover "tools" a program offers
 (name + description + inputs) and call them. Here the tools are search/get/add notes.
 
-How it connects:
-  AI app  --(starts this script, talks over stdin/stdout)-->  mcp_server.py
-  mcp_server.py  --(HTTP)-->  the people-memory web app's /api routes  -->  SQLite
+Two modes, picked by environment variables:
+  CLOUD (v5): PM_SUPABASE_URL + PM_SUPABASE_KEY + PM_EMAIL + PM_PASSWORD are set
+      -> signs in to your Supabase cloud account and uses your cloud notes.
+  LOCAL (v4): otherwise
+      -> calls the PC web app's /api routes at PM_URL (default http://127.0.0.1:5000).
 
-Because it goes through the web app's API, it works on the PC (http://127.0.0.1:5000)
-AND on your Mac (set PM_URL to your https://<pc>.<tailnet>.ts.net address).
-
-Run by hand to check it starts:  py -m people_memory.mcp_server
+Run it directly to check it starts:  py people_memory/mcp_server.py
 """
 
 import os
+import sys
 
 import requests
 
@@ -23,8 +23,59 @@ try:                                   # mcp 2.x
 except ImportError:                    # mcp 1.x called it FastMCP
     from mcp.server.fastmcp import FastMCP as Server
 
-BASE_URL = os.environ.get("PM_URL", "http://127.0.0.1:5000").rstrip("/")
-TIMEOUT = 120   # adding a note may wait for the local AI model to find the name
+# Allow `py path/to/mcp_server.py` (not just `-m`): make the package importable.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from people_memory.parser import extract_name  # noqa: E402
+
+TIMEOUT = 120
+
+
+# ---------- backends: same three methods, two places the notes can live ----------
+class LocalBackend:
+    def __init__(self, base_url):
+        self.base = base_url.rstrip("/")
+
+    def search_people(self, q):
+        r = requests.get(f"{self.base}/api/people", params={"q": q}, timeout=TIMEOUT)
+        r.raise_for_status()
+        return r.json()
+
+    def get_person(self, name):
+        r = requests.get(f"{self.base}/api/people/{requests.utils.quote(name)}", timeout=TIMEOUT)
+        return r.json() if r.status_code == 200 else None
+
+    def add_note(self, note, name):
+        r = requests.post(f"{self.base}/api/notes", json={"note": note, "name": name}, timeout=TIMEOUT)
+        if r.status_code == 400:
+            return None
+        r.raise_for_status()
+        return r.json()["name"]
+
+
+class CloudBackend:
+    def __init__(self):
+        from people_memory.cloud import Cloud
+        self.cloud = Cloud(os.environ["PM_SUPABASE_URL"], os.environ["PM_SUPABASE_KEY"],
+                           os.environ["PM_EMAIL"], os.environ["PM_PASSWORD"])
+
+    def search_people(self, q):
+        return self.cloud.search_people(q)
+
+    def get_person(self, name):
+        return self.cloud.get_person(name)
+
+    def add_note(self, note, name):
+        if not name:
+            known = [p["name"] for p in self.cloud.search_people("")]
+            name, _ = extract_name(note, known)   # known names -> local Ollama (if on) -> rules
+            if not name:
+                return None
+        self.cloud.add_note(name, note)
+        return name
+
+
+backend = CloudBackend() if os.environ.get("PM_SUPABASE_URL") else \
+    LocalBackend(os.environ.get("PM_URL", "http://127.0.0.1:5000"))
 
 server = Server(
     "people-memory",
@@ -36,26 +87,11 @@ server = Server(
 )
 
 
-def _get(path, **params):
-    r = requests.get(f"{BASE_URL}{path}", params=params, timeout=TIMEOUT)
-    if r.status_code == 404:
-        return None
-    r.raise_for_status()
-    return r.json()
-
-
-def _format_person(p):
-    lines = [f"# {p['name']}"]
-    for n in p["notes"]:
-        lines.append(f"- {n['created_at'][:10]}: {n['text']}")
-    return "\n".join(lines)
-
-
 @server.tool()
 def search_people(query: str = "") -> str:
     """Find people by name or by anything written in their notes (e.g. 'matcha', 'UCSF').
     Leave query empty to list everyone."""
-    people = _get("/api/people", q=query) or []
+    people = backend.search_people(query) or []
     if not people:
         return "No matching people."
     return "\n".join(
@@ -66,28 +102,27 @@ def search_people(query: str = "") -> str:
 @server.tool()
 def get_person(name: str) -> str:
     """Get every note about one person, newest first. Name matching ignores upper/lower case."""
-    p = _get(f"/api/people/{requests.utils.quote(name)}")
+    p = backend.get_person(name)
     if not p:
-        matches = _get("/api/people", q=name) or []
+        matches = backend.search_people(name) or []
         hint = ", ".join(m["name"] for m in matches[:5])
         return f"No one named {name!r}." + (f" Did you mean: {hint}?" if hint else "")
-    return _format_person(p)
+    lines = [f"# {p['name']}"] + [f"- {n['created_at'][:10]}: {n['text']}" for n in p["notes"]]
+    return "\n".join(lines)
 
 
 @server.tool()
 def add_note(note: str, name: str = "") -> str:
-    """Save a note about a person, dated today. If name is empty, the app works out who
-    the note is about (e.g. 'met Sarah at the PDS mixer, loves matcha' -> Sarah)."""
-    r = requests.post(f"{BASE_URL}/api/notes", json={"note": note, "name": name}, timeout=TIMEOUT)
-    if r.status_code == 400:
+    """Save a note about a person, dated today. If name is empty, it works out who the
+    note is about (e.g. 'met Sarah at the PDS mixer, loves matcha' -> Sarah)."""
+    saved_as = backend.add_note(note, name)
+    if not saved_as:
         return "Couldn't tell who this is about. Call add_note again with the name."
-    r.raise_for_status()
-    p = r.json()
-    return f"Saved under {p['name']}. They now have {len(p['notes'])} note(s)."
+    return f"Saved under {saved_as}."
 
 
 def main():
-    server.run()   # stdio transport: the AI app starts this program and talks over stdin/stdout
+    server.run()   # stdio: the AI app starts this program and talks over stdin/stdout
 
 
 if __name__ == "__main__":

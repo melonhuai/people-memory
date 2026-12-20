@@ -70,6 +70,39 @@ Tap **🎙 Talk**, say your note, tap **Stop**. The recording goes to the PC, wh
 - Pick a different model size with `PM_WHISPER_MODEL` (`base` is faster, `medium` is more accurate).
 - Browsers only allow the mic on `https://` pages or on `localhost`, so on the iPhone use the Tailscale `https://` address.
 
+## Cloud version with login (v5)
+
+`web/` is a version that lives online: sign in from any device and your notes are there, even when the PC is off. It uses only free plans and is built to **refuse rather than ever cost money**.
+
+- **Database + login:** [Supabase](https://supabase.com) free plan, which has no card and never bills.
+- **Hosting:** any free static host, such as Cloudflare Pages. `web/` is plain HTML/JS with no build step.
+- **Privacy:** Row Level Security in the database means each account can only ever see its own notes.
+- **Caps** (in `supabase/schema.sql`, table `app_limits`): 25 accounts, 2,000 people and 10,000 notes per account, 2,000 characters per note. When a cap is hit, the app says so and refuses. Change them with e.g. `update app_limits set max_users = 50;`.
+- **Your PC as a helper (optional):** in the app's settings, enter your PC's Tailscale address. While the PC is on, voice notes use its Whisper and names use its Ollama. When it's off, typing, the phone keyboard's 🎤 dictation and rule-based names still work.
+
+### Setup
+
+1. Create a free Supabase project. In **SQL Editor**, paste all of `supabase/schema.sql` and click **Run**.
+2. In **Authentication → URL Configuration**, set **Site URL** to where you'll host the app (e.g. `https://people-memory.pages.dev`).
+3. Put the **Project URL** and the **anon / publishable key** in `web/config.js`. These two are public by design. Never put the `service_role` key anywhere in `web/`.
+4. Deploy the `web/` folder. On Cloudflare: **Workers & Pages → Create → Pages → Upload assets**, then drag in `web/`.
+5. Open the site, create your account and confirm the email.
+
+Free-plan note: Supabase pauses free projects after about a week with no activity. Using the app counts as activity. If it does pause, click **Restore** in the Supabase dashboard; nothing is lost.
+
+### MCP in cloud mode
+
+Set these four variables and the MCP server signs in as you and uses your cloud notes:
+
+```json
+"env": {
+  "PM_SUPABASE_URL": "https://abcdefgh.supabase.co",
+  "PM_SUPABASE_KEY": "<anon key>",
+  "PM_EMAIL": "you@example.com",
+  "PM_PASSWORD": "<your people-memory password>"
+}
+```
+
 ## Let other AI assistants use it (MCP server)
 
 `people_memory/mcp_server.py` is an [MCP](https://modelcontextprotocol.io) server. Any MCP-capable AI app (Claude Desktop, Claude Code, Cursor, ...) can then use three tools:
@@ -159,6 +192,7 @@ tests/          automated checks
 - [x] v2: use it from Mac and iPhone over Tailscale
 - [x] v3: voice notes, transcribed locally with Whisper
 - [x] v4: MCP server so other AI assistants can read and add notes
+- [ ] v5: cloud version with login (Supabase free plan, hard caps)
 
 ## Progress log
 
@@ -167,6 +201,7 @@ tests/          automated checks
 - 2026-12-20: v3. Voice notes: record in the browser, transcribe with faster-whisper on the GPU, review, save.
 - 2026-12-20: v4. MCP server with search_people, get_person and add_note tools.
 - 2026-12-20: App shortcuts (Desktop, Start menu, start at login), service worker and offline page.
+- 2026-12-20: v5 (built, not yet deployed). Cloud version: Supabase login + database with RLS and hard free-plan caps, static web app, PC as optional AI helper, MCP cloud mode.
 
 ---
 

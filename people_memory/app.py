@@ -104,6 +104,50 @@ def api_transcribe():
     return jsonify({"text": text})
 
 
+# ---------- v5: PC helper for the cloud app ----------
+# The cloud web app (on another website) can ask this PC to do the two jobs that need its
+# GPU: transcribe voice (Whisper) and detect names (Ollama). Browsers block one website
+# from calling another unless the second one says it's OK: that's CORS. We only say OK
+# for these helper routes, never for the routes that read or change your local notes.
+HELPER_PATHS = {"/api/transcribe", "/api/extract-name", "/health"}
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("PM_CLOUD_ORIGINS", "*").split(",") if o.strip()]
+
+
+def _origin_ok(origin):
+    return origin and ("*" in ALLOWED_ORIGINS or origin in ALLOWED_ORIGINS)
+
+
+@app.before_request
+def cors_preflight():
+    # Before a cross-site POST with JSON, the browser first sends an OPTIONS "may I?" request.
+    if request.method == "OPTIONS" and request.path in HELPER_PATHS:
+        return app.make_default_options_response()
+
+
+@app.after_request
+def cors_headers(resp):
+    origin = request.headers.get("Origin")
+    if request.path in HELPER_PATHS and _origin_ok(origin):
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        resp.headers["Access-Control-Allow-Private-Network"] = "true"  # Chrome: public site -> PC
+        resp.headers["Vary"] = "Origin"
+    return resp
+
+
+@app.post("/api/extract-name")
+def api_extract_name():
+    """Return who a note is about, using the local AI. Body: {"note": "...", "known": [names]}."""
+    data = request.get_json(force=True, silent=True) or {}
+    note = (data.get("note") or "").strip()[:2000]
+    known = [str(n) for n in (data.get("known") or [])][:5000]
+    if not note:
+        return jsonify({"error": "no note"}), 400
+    name, method = extract_name(note, known)
+    return jsonify({"name": name, "method": method})
+
+
 @app.get("/sw.js")
 def service_worker():
     """Served from the site root (not /static/) so it is allowed to handle every page.

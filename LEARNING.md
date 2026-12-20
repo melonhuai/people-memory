@@ -162,6 +162,42 @@ you fix typos, tap Save  ─────────────► the same sav
 
 **A real-world gotcha:** pip couldn't install into a deep folder because Windows limits paths to 260 characters. The fix was to put the virtual environment at a short path (`~\.people-memory\venv`).
 
+## v5: the cloud version with login
+
+### The new shape
+
+```
+any device ──► web/ (static site, free host) ──login + data──► Supabase (free)
+                    │                                          Postgres + Auth
+                    └── optional ──► your PC (Whisper, Ollama) over Tailscale
+```
+
+Before v5, the PC was the server. Now the cloud holds the data, and the PC is just a helper that makes voice and names smarter when it's on.
+
+### `supabase/schema.sql`: the database rules
+
+- **`user_id` on every row** says who owns it. `default auth.uid()` fills it in automatically with the signed-in user.
+- **Row Level Security (RLS)** is the most important idea here. `create policy "own notes" ... using (user_id = auth.uid())` tells *Postgres itself*: only show or change rows whose owner is the person asking. The web page can't bypass that, even with a bug or someone poking at it in the browser console. That's why the "anon key" in `config.js` can be public: it only lets people *knock on the door*, and RLS decides what they see.
+- **Caps as triggers.** A trigger is code the database runs automatically before an insert. `enforce_user_cap` counts accounts and raises an error once there are `max_users`. Because it runs inside the database, no one can skip it.
+  - `security definer` means "run with the function owner's rights". The cap functions need it to read `app_limits`, which normal users can't see.
+- **`add_note` as a database function** (called with `sb.rpc("add_note", …)`) finds-or-creates the person and inserts the note *in one step*, so you never get a person without a note.
+- **`security invoker`** on `search_people`, `add_note` and the `people_summary` view means "run as the caller", so RLS still applies.
+
+### `web/`: the app in the browser
+
+- `supabase.createClient(url, key)` creates the client. `sb.auth.signUp`, `signInWithPassword`, `resetPasswordForEmail` and `onAuthStateChange` (fires on sign in/out) handle login. Supabase keeps you logged in by storing a token in the browser.
+- **Hash routing:** `#/person/12` shows one person, `#/settings` the settings. The page never reloads; `route()` swaps which `<section>` is visible.
+- **Only `textContent`, never `innerHTML`**, for anything you typed. That way notes can never inject code (XSS).
+- `names.js` is the Python name rules translated to JavaScript, so names work with no AI. If the PC helper is reachable, it's asked first.
+
+### The PC helper and CORS
+
+Browsers stop `people-memory.pages.dev` from calling `my-pc.ts.net` unless the PC answers "this website is allowed". That answer is a set of `Access-Control-Allow-*` headers, called **CORS**. We add them **only** to `/api/transcribe`, `/api/extract-name` and `/health`, never to routes that read your notes (there's a test for exactly that).
+
+### MCP cloud mode
+
+`cloud.py` signs in through Supabase's `/auth/v1/token` endpoint, gets a token that's valid for an hour, and sends it with each `/rest/v1/...` request. RLS applies just as it does for the web app.
+
 ## Git, in three commands
 
 ```powershell

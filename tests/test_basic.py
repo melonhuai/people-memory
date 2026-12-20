@@ -40,6 +40,17 @@ class AppTests(unittest.TestCase):
         self.assertEqual(r.status_code, 201)
         self.assertEqual(self.client.get("/api/people/omar").get_json()["name"], "Omar")
 
+    def test_helper_cors(self):
+        r = self.client.post("/api/extract-name", json={"note": "met Lena at lab", "known": []},
+                             headers={"Origin": "https://people.example.dev"})
+        self.assertEqual(r.get_json()["name"], "Lena")
+        self.assertEqual(r.headers["Access-Control-Allow-Origin"], "https://people.example.dev")
+        pre = self.client.options("/api/transcribe", headers={"Origin": "https://people.example.dev"})
+        self.assertEqual(pre.status_code, 200)
+        # Routes that touch your notes must NOT be open to other websites.
+        r = self.client.get("/api/people", headers={"Origin": "https://evil.example"})
+        self.assertNotIn("Access-Control-Allow-Origin", r.headers)
+
     def test_transcribe_needs_audio(self):
         self.assertEqual(self.client.post("/api/transcribe").status_code, 400)
 

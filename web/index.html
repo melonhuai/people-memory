@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>People Memory</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="People">
+  <meta name="theme-color" content="#2f6f5e">
+</head>
+<body>
+  <header>
+    <a href="#/" class="logo">people-memory</a>
+    <a href="#/settings" id="settings-link" class="muted" hidden>settings</a>
+  </header>
+
+  <main>
+    <p id="flash" class="flash" hidden></p>
+
+    <!-- Signed out -->
+    <section id="view-auth" class="card" hidden>
+      <h2 id="auth-title">Sign in</h2>
+      <form id="auth-form">
+        <input id="email" type="email" autocomplete="email" placeholder="Email" required>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" minlength="8" required>
+        <button type="submit" id="auth-submit">Sign in</button>
+      </form>
+      <p class="muted">
+        <a href="#" id="auth-toggle">New here? Create an account</a> ·
+        <a href="#" id="auth-forgot">Forgot password?</a>
+      </p>
+    </section>
+
+    <!-- New password after a reset email -->
+    <section id="view-recover" class="card" hidden>
+      <h2>Choose a new password</h2>
+      <form id="recover-form">
+        <input id="new-password" type="password" autocomplete="new-password" minlength="8" placeholder="New password" required>
+        <button type="submit">Save password</button>
+      </form>
+    </section>
+
+    <!-- Home: add + search -->
+    <div id="view-home" hidden>
+      <section class="card">
+        <h2>New note</h2>
+        <form id="note-form">
+          <textarea id="note" rows="3" required placeholder="met Sarah at the PDS mixer, pre-dent, loves matcha"></textarea>
+          <input id="note-name" placeholder="Name (optional, I'll figure it out)">
+          <div class="row">
+            <button type="submit" id="save-btn">Save note</button>
+            <button type="button" id="mic" class="secondary">🎙 Talk</button>
+          </div>
+          <p id="mic-status" class="muted"></p>
+        </form>
+      </section>
+      <section class="card">
+        <form id="search-form" class="search">
+          <input id="q" placeholder="Search a name or anything in a note">
+          <button type="submit">Search</button>
+        </form>
+        <ul id="people" class="people"></ul>
+        <p id="people-empty" class="muted" hidden></p>
+      </section>
+    </div>
+
+    <!-- One person -->
+    <div id="view-person" hidden>
+      <section class="card">
+        <h2 id="person-name"></h2>
+        <form id="person-form">
+          <textarea id="person-note" rows="2" required></textarea>
+          <button type="submit">Add note</button>
+        </form>
+      </section>
+      <section class="card" id="person-notes"></section>
+      <p><a href="#/">← all people</a></p>
+    </div>
+
+    <!-- Settings -->
+    <section id="view-settings" class="card" hidden>
+      <h2>Settings</h2>
+      <p class="muted">Signed in as <strong id="who"></strong></p>
+      <label for="pc-url"><strong>PC helper</strong> (optional)</label>
+      <p class="muted">Your PC's Tailscale address, e.g. <code>https://my-pc.tailXXXX.ts.net</code>.
+        When the PC is on, voice notes use its free Whisper and names use its local AI.
+        When it's off, everything else still works.</p>
+      <input id="pc-url" type="url" placeholder="https://my-pc.tailXXXX.ts.net">
+      <div class="row">
+        <button type="button" id="pc-save">Save</button>
+        <button type="button" id="pc-test" class="secondary">Test</button>
+      </div>
+      <p id="pc-status" class="muted"></p>
+      <hr>
+      <button type="button" id="sign-out" class="secondary">Sign out</button>
+      <p><a href="#/">← back</a></p>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
