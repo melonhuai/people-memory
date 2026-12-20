@@ -3,6 +3,6 @@
 // protected by login + Row Level Security in the database, not by hiding these.
 // NEVER put the service_role / secret key here.
 window.PM_CONFIG = {
-  supabaseUrl: "",   // e.g. "https://abcdefgh.supabase.co"
-  supabaseKey: "",   // the "anon" or "publishable" key
+  supabaseUrl: "https://kbptyhmgapsxwlbaaivu.supabase.co",
+  supabaseKey: "sb_publishable_7_8usJW_j_3r27SWh2kApw_mN7_jQpY",   // publishable = safe in a browser
 };

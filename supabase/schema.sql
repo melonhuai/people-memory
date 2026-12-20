@@ -61,6 +61,11 @@ create index if not exists notes_user_idx   on public.notes (user_id);
 alter table public.people enable row level security;
 alter table public.notes  enable row level security;
 
+-- Signed-in users may use the tables (RLS still limits them to their own rows);
+-- logged-out visitors ("anon") get nothing.
+revoke all on public.people, public.notes, public.app_limits from anon;
+grant select, insert, update, delete on public.people, public.notes to authenticated;
+
 drop policy if exists "own people" on public.people;
 create policy "own people" on public.people for all to authenticated
   using (user_id = (select auth.uid()))
