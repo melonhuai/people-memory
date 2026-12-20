@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}people-memory{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <!-- v2: lets iPhone/Mac "Add to Home Screen" / "Add to Dock" open it like an app -->
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icon-180.png') }}">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="People">
+  <meta name="theme-color" content="#2f6f5e">
 </head>
 <body>
   <header><a href="{{ url_for('home') }}" class="logo">people-memory</a></header>

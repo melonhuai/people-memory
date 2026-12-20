@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "people-memory",
+      "runtimeExecutable": "py",
+      "runtimeArgs": ["-m", "people_memory.app"],
+      "port": 5000
+    }
+  ]
+}

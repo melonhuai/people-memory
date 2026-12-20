@@ -87,8 +87,25 @@ def api_add_note():
     return jsonify(db.get_person(person_id=person_id)), 201
 
 
-if __name__ == "__main__":
-    # host 127.0.0.1 = only this PC can open it (v2 opens it up to your other devices).
+@app.get("/health")
+def health():
+    """Tiny 'are you alive?' check, handy when testing from your phone."""
+    return {"ok": True}
+
+
+def main():
+    # 127.0.0.1 = only this PC can reach the app directly. Your Mac and iPhone reach it
+    # through `tailscale serve`, which forwards private, encrypted HTTPS traffic to this port.
+    # (So the app is never exposed to the dorm/café Wi-Fi.)
     host = os.environ.get("PM_HOST", "127.0.0.1")
     port = int(os.environ.get("PM_PORT", "5000"))
-    app.run(host=host, port=port, debug=False)
+    try:
+        from waitress import serve   # a sturdier server than Flask's built-in test server
+        print(f"people-memory running on http://{host}:{port}")
+        serve(app, host=host, port=port)
+    except ImportError:
+        app.run(host=host, port=port, debug=False)
+
+
+if __name__ == "__main__":
+    main()

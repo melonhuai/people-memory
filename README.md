@@ -26,6 +26,25 @@ ollama pull qwen2.5:7b
 
 Change the model with the `PM_OLLAMA_MODEL` environment variable (for example `llama3.2:3b` for a smaller one).
 
+## Use it from your Mac and iPhone (Tailscale)
+
+The notes stay on the PC, and your other devices open the PC's web page over [Tailscale](https://tailscale.com), a free private network that connects only your own devices. The app itself listens only on `127.0.0.1`, so nobody on the same Wi-Fi can reach it. `tailscale serve` forwards encrypted HTTPS from your tailnet to it. (HTTPS also matters for v3: iPhone Safari only allows the microphone on HTTPS pages.)
+
+One-time setup:
+
+1. Install Tailscale on the PC, the Mac and the iPhone (https://tailscale.com/download, or the App Store), and sign in with the same account on all three.
+2. In the Tailscale admin console, under DNS, turn on **MagicDNS** and **HTTPS Certificates** (needed by `tailscale serve`).
+3. On the PC, from the project folder:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\start.ps1
+   ```
+
+   It runs `tailscale serve --bg 5000` and starts the app. It prints an address like `https://my-pc.tailXXXX.ts.net`.
+4. Open that address on the Mac or iPhone. On iPhone: Share → **Add to Home Screen** to get an app icon.
+
+All devices share the same notes, since there's only one database (on the PC). The PC has to be on and running the app.
+
 ## Settings (environment variables)
 
 | Variable | Default | What it does |
@@ -61,13 +80,14 @@ tests/          automated checks
 ## Roadmap
 
 - [x] v1: web app on the PC, SQLite, auto name detection
-- [ ] v2: use it from Mac and iPhone over Tailscale
+- [x] v2: use it from Mac and iPhone over Tailscale
 - [ ] v3: voice notes, transcribed locally with Whisper
 - [ ] v4: MCP server so other AI assistants can read and add notes
 
 ## Progress log
 
 - 2026-12-20: v1 works. Add notes, auto-detect names (Ollama or rules), search, delete.
+- 2026-12-20: v2. Tailscale serve setup, start script, waitress server, iPhone home-screen icon.
 
 ---
 
