@@ -1,4 +1,4 @@
-﻿// sw.js - makes the app installable and lets its screens load even on a bad connection.
+// sw.js - makes the app installable and lets its screens load even on a bad connection.
 // It caches only the app's own files (HTML/JS/CSS/icons), never your notes.
 // Strategy "network first": always try the internet; use the saved copy if that fails.
 
