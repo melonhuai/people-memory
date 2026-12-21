@@ -2,8 +2,8 @@
 // It caches only the app's own files (HTML/JS/CSS/icons), never your notes.
 // Strategy "network first": always try the internet; use the saved copy if that fails.
 
-const CACHE = "pm-shell-v4";
-const SHELL = ["./", "index.html", "style.css", "app.js", "names.js", "config.js",
+const CACHE = "pm-shell-v7";
+const SHELL = ["./", "index.html", "style.css?v=7", "app.js?v=7", "names.js?v=7", "config.js?v=7",
                "vendor/supabase.js", "manifest.json", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -23,6 +23,6 @@ self.addEventListener("fetch", (e) => {
     // reaches your phone on the next open instead of the browser reusing an old copy.
     fetch(e.request, { cache: "no-cache" })
       .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res; })
-      .catch(() => caches.match(e.request))
+      .catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
 });

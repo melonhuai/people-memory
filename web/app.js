@@ -8,7 +8,7 @@
 // so this file only has to call it. Text is always inserted with textContent (never
 // innerHTML), so a note containing "<script>" is shown, not run.
 
-import { affiliationByRules, matchKnown, nameByRules } from "./names.js";
+import { affiliationByRules, matchKnown, nameByRules } from "./names.js?v=7";
 
 const cfg = window.PM_CONFIG || {};
 const $ = (id) => document.getElementById(id);
@@ -442,4 +442,14 @@ $("mic").onclick = async () => {
 };
 
 // ---------- installable app + offline page ----------
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+// When an update is published, the new service worker takes over and the page reloads
+// once by itself, so you never get stuck on an old copy of the app.
+// (Files load as app.js?v=7 etc.: bump that number in index.html, app.js and sw.js on each release.)
+if ("serviceWorker" in navigator) {
+  const hadWorker = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadWorker && !reloaded) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
+}
