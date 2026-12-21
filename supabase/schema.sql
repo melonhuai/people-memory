@@ -55,16 +55,38 @@ alter table public.notes  add column if not exists deleted_at timestamptz;
 create index if not exists notes_person_idx on public.notes (person_id, created_at desc);
 create index if not exists notes_user_idx   on public.notes (user_id);
 
+-- Auto-filing: notes the app wasn't sure how to file wait here ("needs clarifying")
+-- until you say who they're about. Nothing is guessed, so nothing lands on the wrong person.
+alter table public.app_limits add column if not exists max_pending_per_user int not null default 500;
+create table if not exists public.pending_notes (
+  id                bigint generated always as identity primary key,
+  user_id           uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  text              text not null check (char_length(text) between 1 and 2000),
+  guess_name        text check (char_length(guess_name) <= 80),        -- "Sarah"
+  guess_affiliation text check (char_length(guess_affiliation) <= 200),
+  candidate_ids     bigint[] not null default '{}' check (cardinality(candidate_ids) <= 20),
+  question          text check (char_length(question) <= 300),         -- what the red flag asks
+  clues             text not null default '' check (char_length(clues) <= 600),  -- your answers so far
+  created_at        timestamptz not null default now()
+);
+create index if not exists pending_user_idx on public.pending_notes (user_id, created_at);
+
 -------------------------------------------------------------------------------
 -- Row Level Security: you only ever see and change your own rows
 -------------------------------------------------------------------------------
 alter table public.people enable row level security;
 alter table public.notes  enable row level security;
+alter table public.pending_notes enable row level security;
 
 -- Signed-in users may use the tables (RLS still limits them to their own rows);
 -- logged-out visitors ("anon") get nothing.
-revoke all on public.people, public.notes, public.app_limits from anon;
-grant select, insert, update, delete on public.people, public.notes to authenticated;
+revoke all on public.people, public.notes, public.pending_notes, public.app_limits from anon;
+grant select, insert, update, delete on public.people, public.notes, public.pending_notes to authenticated;
+
+drop policy if exists "own pending notes" on public.pending_notes;
+create policy "own pending notes" on public.pending_notes for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
 
 drop policy if exists "own people" on public.people;
 create policy "own people" on public.people for all to authenticated
@@ -127,11 +149,25 @@ drop trigger if exists notes_cap on public.notes;
 create trigger notes_cap before insert or update on public.notes
   for each row execute function public.enforce_note_cap();
 
+create or replace function public.enforce_pending_cap() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if (select count(*) from public.pending_notes where user_id = new.user_id)
+     >= (select max_pending_per_user from public.app_limits where id = 1) then
+    raise exception 'Too many notes are waiting to be clarified. Sort some out first.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists pending_cap on public.pending_notes;
+create trigger pending_cap before insert on public.pending_notes
+  for each row execute function public.enforce_pending_cap();
+
 -- The cap functions only run as triggers; nobody should call them through the API.
 -- (Postgres checks this permission when a trigger is created, not each time it fires.)
-revoke execute on function public.enforce_user_cap()   from public, anon, authenticated;
-revoke execute on function public.enforce_people_cap() from public, anon, authenticated;
-revoke execute on function public.enforce_note_cap()   from public, anon, authenticated;
+revoke execute on function public.enforce_user_cap()    from public, anon, authenticated;
+revoke execute on function public.enforce_people_cap()  from public, anon, authenticated;
+revoke execute on function public.enforce_note_cap()    from public, anon, authenticated;
+revoke execute on function public.enforce_pending_cap() from public, anon, authenticated;
 
 -------------------------------------------------------------------------------
 -- Functions the web app and the MCP server call (they run as YOU, so RLS applies)
@@ -208,11 +244,67 @@ begin
                            'new_person', new_person);
 end $$;
 
+-- Save a note under a person you picked by id (auto-filing knows WHICH Sarah, not just "Sarah").
+-- Same reply as add_note, so Undo works the same way.
+drop function if exists public.add_note_to(bigint, text, text);
+create function public.add_note_to(p_person_id bigint, p_text text, p_affiliation text default null)
+returns json
+language plpgsql security invoker set search_path = '' as $$
+declare
+  nid bigint; old_aff text;
+  aff text := nullif(trim(coalesce(p_affiliation, '')), '');
+begin
+  if coalesce(trim(p_text), '') = '' then raise exception 'The note is empty.'; end if;
+  select affiliation into old_aff from public.people
+   where id = p_person_id and deleted_at is null;       -- RLS: only finds YOUR people
+  if not found then raise exception 'That person no longer exists.'; end if;
+  if aff is not null and position(lower(aff) in lower(old_aff)) = 0 then
+    update public.people
+       set affiliation = left(case when old_aff = '' then aff else old_aff || ', ' || aff end, 200)
+     where id = p_person_id;
+  end if;
+  insert into public.notes (person_id, text) values (p_person_id, trim(p_text)) returning id into nid;
+  return json_build_object('person_id', p_person_id, 'note_id', nid,
+                           'affiliation_before', old_aff, 'new_person', false);
+end $$;
+
+-- Answer a red flag: file a waiting note under an existing person (p_person_id),
+-- or under a new person (p_new_name). Both steps happen together or not at all.
+drop function if exists public.file_pending_note(bigint, bigint, text);
+create function public.file_pending_note(p_pending_id bigint, p_person_id bigint default null,
+                                         p_new_name text default null)
+returns json
+language plpgsql security invoker set search_path = '' as $$
+declare
+  pend public.pending_notes; result json;
+  new_name text := nullif(trim(coalesce(p_new_name, '')), '');
+begin
+  select * into pend from public.pending_notes where id = p_pending_id;
+  if not found then raise exception 'That note was already filed.'; end if;
+  if p_person_id is not null then
+    result := public.add_note_to(p_person_id, pend.text, pend.guess_affiliation);
+  elsif new_name is not null then
+    -- add_note would quietly merge into an existing person with this exact name: refuse instead.
+    if exists (select 1 from public.people where lower(name) = lower(new_name) and deleted_at is null) then
+      raise exception 'You already have someone called %. Add a last name to tell them apart.', new_name;
+    end if;
+    result := public.add_note(new_name, pend.text, pend.guess_affiliation);
+  else
+    raise exception 'Pick a person or type a new name.';
+  end if;
+  delete from public.pending_notes where id = p_pending_id;
+  return result;
+end $$;
+
 -- Only signed-in users may call these.
 revoke all on function public.search_people(text, text) from public, anon;
 revoke all on function public.add_note(text, text, text) from public, anon;
+revoke all on function public.add_note_to(bigint, text, text) from public, anon;
+revoke all on function public.file_pending_note(bigint, bigint, text) from public, anon;
 grant execute on function public.search_people(text, text) to authenticated;
 grant execute on function public.add_note(text, text, text) to authenticated;
+grant execute on function public.add_note_to(bigint, text, text) to authenticated;
+grant execute on function public.file_pending_note(bigint, bigint, text) to authenticated;
 revoke all on public.people_summary from anon;
 grant select on public.people_summary to authenticated;
 

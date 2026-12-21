@@ -13,7 +13,7 @@ import os
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 
 from . import db
-from .parser import extract_details, extract_name
+from .parser import extract_details, extract_name, match_person
 
 app = Flask(__name__)
 # Flask needs a secret key to show one-time "flash" messages. Not a password; just random bytes.
@@ -109,7 +109,7 @@ def api_transcribe():
 # GPU: transcribe voice (Whisper) and detect names (Ollama). Browsers block one website
 # from calling another unless the second one says it's OK: that's CORS. We only say OK
 # for these helper routes, never for the routes that read or change your local notes.
-HELPER_PATHS = {"/api/transcribe", "/api/extract-name", "/health"}
+HELPER_PATHS = {"/api/transcribe", "/api/extract-name", "/api/match-person", "/health"}
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("PM_CLOUD_ORIGINS", "*").split(",") if o.strip()]
 
 
@@ -145,6 +145,32 @@ def api_extract_name():
     if not note:
         return jsonify({"error": "no note"}), 400
     return jsonify(extract_details(note, known))   # {"name", "affiliation", "method"}
+
+
+@app.post("/api/match-person")
+def api_match_person():
+    """Auto-filing: which saved person is this note about? The cloud app sends the note and
+    the few people it could be (with a couple of their earlier notes). Nothing is stored here.
+    Body: {"note", "name", "clues", "candidates": [{"id", "name", "affiliation", "notes": [...]}]}"""
+    data = request.get_json(force=True, silent=True) or {}
+    note = str(data.get("note") or "").strip()[:2000]
+    candidates = []
+    for c in (data.get("candidates") or [])[:10]:
+        if not isinstance(c, dict) or isinstance(c.get("id"), bool) or not isinstance(c.get("id"), int):
+            continue
+        candidates.append({
+            "id": c["id"],
+            "name": str(c.get("name") or "")[:80],
+            "affiliation": str(c.get("affiliation") or "")[:200],
+            "notes": [str(t)[:300] for t in (c.get("notes") or [])[:3]],
+        })
+    if not note or not candidates:
+        return jsonify({"error": "need a note and at least one candidate"}), 400
+    result = match_person(note, str(data.get("name") or "")[:80], candidates,
+                          str(data.get("clues") or "")[:600])
+    if result is None:
+        return jsonify({"error": "the local AI (Ollama) isn't running"}), 503
+    return jsonify(result)
 
 
 @app.get("/sw.js")

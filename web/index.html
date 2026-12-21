@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>People Memory</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,10 +14,20 @@
 <body>
   <header>
     <a href="#/" class="logo">people-memory</a>
-    <a href="#/settings" id="settings-link" class="muted" hidden>settings</a>
+    <span class="header-right">
+      <button type="button" id="flag-badge" class="flag-badge" title="Notes waiting for you to clarify" hidden></button>
+      <a href="#/settings" id="settings-link" class="muted" hidden>settings</a>
+    </span>
   </header>
 
   <main>
+    <!-- Auto-filing: notes it wasn't sure about. A side panel on wide screens, on top on phones. -->
+    <aside id="inbox" class="inbox" hidden>
+      <h2>⚑ Needs clarifying (<span id="inbox-count">0</span>)</h2>
+      <p class="muted">I wasn't sure who these are about, so I didn't guess. Pick the person, or answer and I'll try again.</p>
+      <div id="inbox-list"></div>
+    </aside>
+
     <p id="flash" class="flash" hidden></p>
 
     <!-- Signed out -->
@@ -121,8 +131,8 @@
     <button type="button" id="toast-undo">Undo</button>
   </div>
 
-  <script src="config.js?v=7"></script>
+  <script src="config.js?v=8"></script>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>

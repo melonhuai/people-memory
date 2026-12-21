@@ -149,3 +149,108 @@ def extract_name(note, names=()):
     """Returns (name or None, which method found it). Kept for older callers."""
     d = extract_details(note, names)
     return d["name"], d["method"]
+
+
+# ---------- auto-filing: WHICH saved person is this note about? ----------
+# The web app only calls this when its simple rules aren't sure, e.g. you have two Sarahs,
+# or one Sarah from PDS and the note says "Sarah from Stanford".
+
+MATCH_PROMPT = """You file notes into the right contact in a personal address book.
+The note mentions "{name}". These saved contacts might be that person:
+
+{contacts}
+
+Note: {note}{clues}
+
+Which contact is the note about? Two different people can share a first name. A first name
+alone is NOT enough: only pick a contact if the note (or what the user added) shares a specific
+detail with what is known about them, like a last name, school, club, job, or topic.
+Reply with JSON only, in exactly one of these forms:
+{{"match": <contact number>, "sure": true, "evidence": "<the exact words from the note that match that contact>"}}
+{{"match": 0, "sure": true, "name": "<the new person's full first AND last name, copied exactly from the note>"}}
+{{"match": null, "sure": false, "ask": "<ONE short question about their last name, affiliation or how the user met them>"}}"""
+
+STOPWORDS = set("""a an the and or but of at in on to for with from by about is was are were be been
+my me i we you he she they her his their them it its this that these those met meet saw had has have
+today yesterday tonight said says told again also just really very lol so then""".split())
+
+
+def _key_words(text):
+    """Meaningful words only: 'had lunch with Sarah at PDS' -> {'lunch', 'sarah', 'pds'}."""
+    return {w for w in re.findall(r"[\w&'-]+", (text or "").lower()) if len(w) > 2 and w not in STOPWORDS}
+
+
+def _overlap(text, contact):
+    """How many meaningful words the note shares with what's known about this contact
+    (last name, affiliation, earlier notes). The shared first name doesn't count."""
+    first = (contact["name"].split() or [""])[0].lower()
+    known = _key_words(" ".join([contact["name"], contact.get("affiliation") or "", *contact.get("notes", [])]))
+    return len((_key_words(text) & known) - {first})
+
+
+def _contact_lines(candidates):
+    lines = []
+    for i, c in enumerate(candidates, start=1):
+        line = f"{i}. {c['name']}"
+        if c.get("affiliation"):
+            line += f" ({c['affiliation']})"
+        if c.get("notes"):
+            line += ". Earlier notes: " + "; ".join(f'"{t}"' for t in c["notes"])
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def match_person(note, name, candidates, clues=""):
+    """Ask the local model which candidate the note is about.
+
+    candidates: [{"id", "name", "affiliation", "notes": [recent note texts]}]
+    Returns {"person_id", "new_person", "name", "sure", "question"}, or None if Ollama is off.
+    Anything odd in the model's reply counts as "not sure": we never guess.
+    """
+    prompt = MATCH_PROMPT.format(
+        name=name or "someone", contacts=_contact_lines(candidates), note=note,
+        clues=f"\nWhat the user added when asked: {clues}" if clues else "")
+    try:
+        resp = requests.post(
+            f"{OLLAMA_URL}/api/generate",
+            json={"model": OLLAMA_MODEL, "prompt": prompt, "format": "json",
+                  "stream": False, "options": {"temperature": 0}},
+            timeout=60,
+        )
+        resp.raise_for_status()
+        answer = json.loads(resp.json()["response"])
+    except (requests.RequestException, ValueError, KeyError):
+        return None
+    return read_match_answer(answer, candidates, note + " " + (clues or ""))
+
+
+def read_match_answer(answer, candidates, text):
+    """Turn the model's JSON into a safe decision. Separate so it can be tested without Ollama."""
+    unsure = {"person_id": None, "new_person": False, "name": None, "sure": False, "question": None}
+    if not isinstance(answer, dict):
+        return unsure
+    ask = answer.get("ask")
+    if isinstance(ask, str) and ask.strip():
+        unsure["question"] = ask.strip()[:200]
+    match, sure = answer.get("match"), answer.get("sure") is True
+    if not sure or isinstance(match, bool) or not isinstance(match, int):
+        return unsure
+    if 1 <= match <= len(candidates):
+        # Small models sometimes pick on the first name alone, or pick the wrong one. So we
+        # double-check: the chosen contact must share real words (not the first name) with
+        # your note + answers, and MORE of them than any other contact. Otherwise: not sure.
+        scores = [_overlap(text, c) for c in candidates]
+        best = scores[match - 1]
+        if best > 0 and all(s < best for i, s in enumerate(scores) if i != match - 1):
+            return {**unsure, "person_id": candidates[match - 1]["id"], "sure": True, "question": None}
+        return unsure
+    if match == 0:
+        # "Someone new" only counts with a full name that's really in the note, written as one
+        # phrase (so "Sarah ... Stanford" can't become "Sarah Stanford"), that isn't already saved.
+        new_name = answer.get("name")
+        if (isinstance(new_name, str) and len(new_name.split()) >= 2
+                and re.search(rf"\b{re.escape(new_name.strip())}\b", text, re.IGNORECASE)
+                and all(new_name.strip().lower() != c["name"].lower() for c in candidates)):
+            return {**unsure, "new_person": True, "name": new_name.strip()[:80], "sure": True, "question": None}
+        return unsure
+    return unsure

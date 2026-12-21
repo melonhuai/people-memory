@@ -10,7 +10,8 @@ os.environ["PM_OLLAMA_URL"] = "http://127.0.0.1:1"   # force the rule-based fall
 
 from people_memory import db                        # noqa: E402
 from people_memory.app import app                   # noqa: E402
-from people_memory.parser import extract_affiliation_rules, extract_name_rules  # noqa: E402
+from people_memory.parser import (extract_affiliation_rules, extract_name_rules,  # noqa: E402
+                                  read_match_answer)
 
 
 class ParserTests(unittest.TestCase):
@@ -34,6 +35,48 @@ class ParserTests(unittest.TestCase):
     def test_extract_name_endpoint_returns_affiliation(self):
         r = app.test_client().post("/api/extract-name", json={"note": "met Sarah at the PDS mixer", "known": []})
         self.assertEqual(r.get_json(), {"name": "Sarah", "affiliation": "PDS", "method": "rules"})
+
+
+class AutoFilingTests(unittest.TestCase):
+    """The AI's answer is checked before we trust it: anything odd means 'not sure'."""
+    CANDS = [{"id": 11, "name": "Sarah Chen", "affiliation": "PDS", "notes": ["pre-dent, loves matcha"]},
+             {"id": 12, "name": "Sarah Kim", "affiliation": "UCSF", "notes": ["wants ortho"]}]
+
+    def test_clear_match(self):
+        r = read_match_answer({"match": 2, "sure": True, "evidence": "ucsf"}, self.CANDS, "sarah from ucsf")
+        self.assertEqual((r["person_id"], r["sure"]), (12, True))
+
+    def test_never_guesses(self):
+        for bad in [{"match": 1, "sure": False}, {"match": 7, "sure": True}, {"match": "1", "sure": True},
+                    {"match": True, "sure": True}, {"match": 1}, "nonsense", None,
+                    {"match": 1, "sure": True},                              # no evidence given
+                    {"match": 1, "sure": True, "evidence": "sarah"},         # first name only
+                    {"match": 1, "sure": True, "evidence": "loves matcha"}]:  # not in this note
+            r = read_match_answer(bad, self.CANDS, "had lunch with sarah today")
+            self.assertFalse(r["sure"], bad)
+            self.assertIsNone(r["person_id"], bad)
+
+    def test_question_is_passed_on(self):
+        r = read_match_answer({"match": None, "sure": False, "ask": "Sarah from PDS or UCSF?"}, self.CANDS, "sarah")
+        self.assertEqual(r["question"], "Sarah from PDS or UCSF?")
+
+    def test_new_person_name_must_be_in_note(self):
+        r = read_match_answer({"match": 0, "sure": True, "name": "Sarah Lee"}, self.CANDS, "met Sarah Lee at lab")
+        self.assertEqual((r["new_person"], r["name"]), (True, "Sarah Lee"))
+        for made_up in ["Madeup Person", "Sarah Stanford", "Sarah"]:   # not written that way / no last name
+            r = read_match_answer({"match": 0, "sure": True, "name": made_up}, self.CANDS,
+                                  "met Sarah at the Stanford info session")
+            self.assertFalse(r["sure"], made_up)
+
+    def test_endpoint(self):
+        client = app.test_client()
+        self.assertEqual(client.post("/api/match-person", json={"note": "x"}).status_code, 400)
+        # Ollama is switched off in tests, so the helper says so instead of guessing.
+        r = client.post("/api/match-person", json={"note": "met sarah", "name": "Sarah",
+                                                     "candidates": self.CANDS},
+                        headers={"Origin": "https://people.example.dev"})
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.headers["Access-Control-Allow-Origin"], "https://people.example.dev")
 
 
 class AppTests(unittest.TestCase):

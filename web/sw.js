@@ -2,8 +2,8 @@
 // It caches only the app's own files (HTML/JS/CSS/icons), never your notes.
 // Strategy "network first": always try the internet; use the saved copy if that fails.
 
-const CACHE = "pm-shell-v7";
-const SHELL = ["./", "index.html", "style.css?v=7", "app.js?v=7", "names.js?v=7", "config.js?v=7",
+const CACHE = "pm-shell-v8";
+const SHELL = ["./", "index.html", "style.css?v=8", "app.js?v=8", "names.js?v=8", "filing.js?v=8", "config.js?v=8",
                "vendor/supabase.js", "manifest.json", "icon-192.png"];
 
 self.addEventListener("install", (e) => {

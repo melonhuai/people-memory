@@ -49,3 +49,24 @@ button.danger { background: transparent; color: #c0392b; border: 1px solid #c039
   border-radius: 12px; box-shadow: 0 6px 20px #0005; max-width: calc(100% - 24px); z-index: 10; }
 .toast button { background: transparent; color: #7fe0bd; font-weight: 700; padding: 6px 8px; }
 .toast span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Auto-filing: the red "Needs clarifying" panel */
+:root { --flag: #c0392b; }
+@media (prefers-color-scheme: dark) { :root { --flag: #ff6b5b; } }
+.header-right { display: flex; align-items: center; gap: 12px; }
+.flag-badge { background: var(--flag); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: .85rem; font-weight: 700; }
+.inbox { background: var(--card); border: 2px solid var(--flag); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+.inbox h2 { color: var(--flag); }
+.flag { border-left: 4px solid var(--flag); padding: 6px 0 10px 12px; margin-top: 14px; }
+.flag-q { color: var(--flag); font-weight: 700; margin: 0 0 6px; }
+.flag blockquote { margin: 0 0 8px; padding: 8px 10px; background: #8881; border-radius: 8px; white-space: pre-wrap; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.choices button { padding: 6px 10px; font-size: .9rem; text-align: left; }
+.choices .aff { font-size: .75rem; }
+.flag form { margin-bottom: 6px; }
+.flag input { margin: 0; }
+/* Wide screens: a side panel on the right that stays put while you scroll. */
+@media (min-width: 1360px) {
+  .inbox { position: fixed; top: 56px; right: 16px; width: 330px; max-height: calc(100vh - 72px);
+    overflow-y: auto; z-index: 5; box-shadow: 0 4px 18px #0002; }
+}
