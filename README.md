@@ -79,6 +79,7 @@ Tap **🎙 Talk**, say your note, tap **Stop**. The recording goes to the PC, wh
 - **Privacy:** Row Level Security in the database means each account can only ever see its own notes.
 - **Caps** (in `supabase/schema.sql`, table `app_limits`): 25 accounts, 2,000 people and 10,000 notes per account, 2,000 characters per note. When a cap is hit, the app says so and refuses. Change them with e.g. `update app_limits set max_users = 50;`.
 - **Affiliations:** each person can have an affiliation (club, school, company). It's picked up from the note ("met Sarah at the **PDS** mixer") or typed in, and new ones are added on ("PDS, UCSF"). Search by **Everything**, **Name** or **Affiliation**.
+- **Auto-filing:** type or dictate a note and it's filed under the right person. If you know two Sarahs and the note doesn't make clear which one, it doesn't guess: the note waits under a red **⚑ Needs clarifying** flag (a side panel on wide screens). Tap the right person, add a new one, or answer in your own words ("Chen", "the one from UCSF", "met her at the hackathon") and it tries again. With the PC helper on, the local Ollama model helps decide; its pick only counts if the note shares real details with that person.
 - **Delete + Undo:** delete a note or a whole person. Every save, edit and delete shows an **Undo** bar for 10 seconds. Deleted things go to a hidden trash and are removed for good after 7 days.
 - **Your PC as a helper (optional):** in the app's settings, enter your PC's Tailscale address. While the PC is on, voice notes use its Whisper and names use its Ollama. When it's off, typing, the Talk button (using the browser's own speech-to-text) and rule-based names still work. Note: in Chrome and Edge, that speech-to-text sends the audio to Google or Microsoft; the PC helper keeps it on your own devices.
 
@@ -195,6 +196,7 @@ tests/          automated checks
 - [x] v3: voice notes, transcribed locally with Whisper
 - [x] v4: MCP server so other AI assistants can read and add notes
 - [x] v5: cloud version with login (Supabase free plan, hard caps), affiliations, delete + undo
+- [x] v6: auto-filing with a red "needs clarifying" panel (never guesses which person)
 
 ## Progress log
 
@@ -207,6 +209,7 @@ tests/          automated checks
 - 2026-12-20: v5 (part 2). Affiliations (auto-detected by rules or Ollama), search by name or affiliation, delete person, Undo for every change (soft delete, 7-day trash).
 - 2026-12-20: v5 live on Supabase. Tested on a real account: save, affiliation detection and append, search by everything/name/affiliation, delete person, delete note, Undo for each. Fixed: 'met at PDS' read as a name, 'got into UCSF' not seen as an affiliation, stale app files after updates, misleading sign-up error, UTC dates. Locked the cap functions. Tailscale HTTPS on.
 - 2026-12-20: Repo public, site on GitHub Pages, v1-v5 published as GitHub Releases. Talk button works without the PC: falls back to the browser's own speech-to-text, then to a dictation tip for the device.
+- 2026-12-21: v6. Auto-filing: rules, then the PC's local Ollama, decide which person a note is about; anything unclear gets a red "Needs clarifying" flag you answer in a side panel. Ollama's picks are double-checked against the note so it can't guess on a first name alone.
 
 ---
 

@@ -214,3 +214,13 @@ Each version is also **tagged** (`v1`, `v2`, `v3`, `v4`). To look at an old vers
 - **Soft delete**: deleting doesn't erase the row. It just writes the time into `deleted_at`. Every query says "only rows where deleted_at is empty". Undo sets it back to empty. That's how Gmail's Undo works too. `add_note` empties anything in the trash for over 7 days.
 - **Undo bar** (`offerUndo` in `app.js`): every change hands it a small function that reverses that change. The function is stored in a variable (`undoFn`). Clicking Undo runs it; after 10 seconds it's thrown away. In JavaScript, functions are values you can store and pass around, just like numbers.
 - **Search by field**: `search_people(q, field)` in SQL checks the name, the affiliation, or (for "Everything") the note text too.
+
+## v6: auto-filing and the red flags
+
+The goal: put each note under the right person, and **never guess** when it isn't clear.
+
+1. **Candidates** (`web/filing.js`, `findCandidates`): everyone saved with the same first name. "Sarah" → Sarah Chen, Sarah Kim.
+2. **Rules first** (`decideByRules`): cheap and predictable. Nobody with that first name → new person. Exact full name → that person. Only one Sarah and nothing in the note contradicts her → her. The note's affiliation fits only one → that one. Anything else is "not sure".
+3. **Then the local AI** (`match_person` in `parser.py`, route `/api/match-person`): the browser sends the note and each candidate's last few notes to Ollama on your PC. Small models are confident even when they shouldn't be. In testing it filed "had lunch with sarah today" under a Sarah for no reason. So `read_match_answer` double-checks: the person it picked must share real words with the note (not just the first name), and more of them than any other Sarah does. If not → "not sure". A lesson worth keeping: **check an AI's answer with plain code before you act on it.**
+4. **Not sure → red flag**: the note goes into a separate table, `pending_notes`, instead of `notes`. The panel shows it with buttons for each candidate. Your answer goes through the same steps again, with your words added as "clues".
+5. **Filing a flag** (`file_pending_note` in SQL) does two things *together*: it saves the note and removes the flag. Inside one database function, either both happen or neither does, so a note can't end up filed twice or lost.
