@@ -167,7 +167,7 @@ async function loadPeople(q = "") {
     const meta = document.createElement("span");
     meta.className = "muted";
     meta.textContent = `${p.note_count} note${p.note_count === 1 ? "" : "s"}` +
-      (p.last_seen ? ` · last ${p.last_seen.slice(0, 10)}` : "");
+      (p.last_seen ? ` · last ${new Date(p.last_seen).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : "");
     a.append(name, meta);
     li.append(a);
     ul.append(li);

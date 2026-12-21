@@ -20,11 +20,14 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(extract_name_rules("Priya: wants to do derm"), "Priya")
         self.assertEqual(extract_name_rules("Met Sarah Chen at lab"), "Sarah Chen")
         self.assertIsNone(extract_name_rules("loves matcha"))
+        # bug found in live testing: "met at PDS" used to give the name "At PDS"
+        self.assertEqual(extract_name_rules("Quinn from UCSF wants ortho, met at PDS"), "Quinn")
 
     def test_affiliation_rules(self):
         self.assertEqual(extract_affiliation_rules("met Sarah at the PDS mixer", "Sarah"), "PDS")
         self.assertEqual(extract_affiliation_rules("Priya from UCSF dental", "Priya"), "UCSF")
         self.assertEqual(extract_affiliation_rules("lena works at Google", "Lena"), "Google")
+        self.assertEqual(extract_affiliation_rules("zelda just got into UCSF", "Zelda"), "UCSF")
         self.assertIsNone(extract_affiliation_rules("met Omar at the career fair", "Omar"))
         self.assertIsNone(extract_affiliation_rules("talked to jason about MCAT prep", "Jason"))
 

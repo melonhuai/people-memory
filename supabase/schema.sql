@@ -127,6 +127,12 @@ drop trigger if exists notes_cap on public.notes;
 create trigger notes_cap before insert or update on public.notes
   for each row execute function public.enforce_note_cap();
 
+-- The cap functions only run as triggers; nobody should call them through the API.
+-- (Postgres checks this permission when a trigger is created, not each time it fires.)
+revoke execute on function public.enforce_user_cap()   from public, anon, authenticated;
+revoke execute on function public.enforce_people_cap() from public, anon, authenticated;
+revoke execute on function public.enforce_note_cap()   from public, anon, authenticated;
+
 -------------------------------------------------------------------------------
 -- Functions the web app and the MCP server call (they run as YOU, so RLS applies)
 -------------------------------------------------------------------------------

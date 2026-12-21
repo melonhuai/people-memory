@@ -87,15 +87,15 @@ def extract_name_rules(note):
     if m:
         return m.group(1).strip().title()
     # 2) "met sarah at ..."
-    m = VERB_PATTERN.search(note)
-    if m:
+    for m in VERB_PATTERN.finditer(note):
         words = m.group(1).split()
-        # keep the second word only if it was capitalized (e.g. a last name)
         name = words[0].capitalize()
-        if len(words) > 1 and words[1][0].isupper():
+        if name in NOT_NAMES:          # "met at PDS": "at" isn't a name, try the next match
+            continue
+        # keep the second word only if it was capitalized (e.g. a last name)
+        if len(words) > 1 and words[1][0].isupper() and words[1].capitalize() not in NOT_NAMES:
             name += " " + words[1]
-        if name not in NOT_NAMES:
-            return name
+        return name
     # 3) first Capitalized word that isn't a common word
     for word in re.findall(r"\b[A-Z][a-z'\-]+\b", note):
         if word not in NOT_NAMES:
@@ -113,7 +113,7 @@ def match_known(note, names):
 
 # "at the PDS mixer" -> PDS, "from UCSF dental" -> UCSF, "of Google X" -> Google X.
 # Only Capitalized/ACRONYM words count, so "at the career fair" gives nothing.
-AFF_PATTERN = re.compile(r"\b(?:at|from|of)\s+(?:the\s+)?((?:[A-Z][\w&'.\-]*)(?:\s+[A-Z][\w&'.\-]*)*)")
+AFF_PATTERN = re.compile(r"\b(?:at|from|of|into)\s+(?:the\s+)?((?:[A-Z][\w&'.\-]*)(?:\s+[A-Z][\w&'.\-]*)*)")
 NOT_AFFILIATIONS = NOT_NAMES | {"Lunch", "Dinner", "Coffee", "Breakfast", "Party", "Mixer", "Event"}
 
 

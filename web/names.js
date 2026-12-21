@@ -9,7 +9,7 @@ const NOT_NAMES = new Set(("I Met Talked Saw Ran Spoke Chatted The A An At In On
   "Tonight She He They We My Her His Their Monday Tuesday Wednesday Thursday Friday Saturday " +
   "Sunday Also And").split(" "));
 
-const VERB = /\b(?:met|meet|meeting|talked to|talked with|spoke to|spoke with|chatted with|ran into|saw|with)\s+([A-Za-z][a-z'\-]+(?:\s+[A-Z][a-z'\-]+)?)/i;
+const VERB = /\b(?:met|meet|meeting|talked to|talked with|spoke to|spoke with|chatted with|ran into|saw|with)\s+([A-Za-z][a-z'\-]+(?:\s+[A-Z][a-z'\-]+)?)/gi;
 
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -24,7 +24,7 @@ export function matchKnown(note, names) {
 
 // "at the PDS mixer" -> PDS, "from UCSF dental" -> UCSF. Only Capitalized/ACRONYM words
 // count, so "at the career fair" gives nothing.
-const AFF = /\b(?:at|from|of)\s+(?:the\s+)?((?:[A-Z][\w&'.\-]*)(?:\s+[A-Z][\w&'.\-]*)*)/g;
+const AFF = /\b(?:at|from|of|into)\s+(?:the\s+)?((?:[A-Z][\w&'.\-]*)(?:\s+[A-Z][\w&'.\-]*)*)/g;
 const NOT_AFF = new Set([...NOT_NAMES, "Lunch", "Dinner", "Coffee", "Breakfast", "Party", "Mixer", "Event"]);
 
 export function affiliationByRules(note, name) {
@@ -38,12 +38,12 @@ export function affiliationByRules(note, name) {
 export function nameByRules(note) {
   let m = note.match(/^\s*([A-Za-z][\w'\- ]{0,40}?)\s*[:\-]\s/);
   if (m) return m[1].trim().split(/\s+/).map(cap).join(" ");
-  m = note.match(VERB);
-  if (m) {
-    const words = m[1].split(/\s+/);
+  for (const v of note.matchAll(VERB)) {
+    const words = v[1].split(/\s+/);
     let name = cap(words[0]);
-    if (words[1] && /^[A-Z]/.test(words[1])) name += " " + words[1];
-    if (!NOT_NAMES.has(name)) return name;
+    if (NOT_NAMES.has(name)) continue;      // "met at PDS": "at" isn't a name, try the next match
+    if (words[1] && /^[A-Z]/.test(words[1]) && !NOT_NAMES.has(cap(words[1]))) name += " " + words[1];
+    return name;
   }
   for (const w of note.match(/\b[A-Z][a-z'\-]+\b/g) || []) {
     if (!NOT_NAMES.has(w)) return w;
