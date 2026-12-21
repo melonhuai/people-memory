@@ -36,8 +36,17 @@ function flash(msg) {
 }
 function friendly(err) {
   const m = (err && err.message) || String(err);
-  // Supabase hides trigger messages on sign-up behind a generic error.
-  if (/Database error saving new user/i.test(m)) return "Sign-ups are full right now (free plan). Sorry!";
+  return m;
+}
+
+// Supabase hides the real reason a sign-up failed behind "Database error saving new user".
+// It can mean the account cap was hit OR that this email already signed up, so say both.
+function signupError(err) {
+  const m = (err && err.message) || String(err);
+  if (/Database error saving new user|already registered/i.test(m)) {
+    return "Couldn't create that account. If you already signed up with this email, check your " +
+      "inbox for the confirmation link and then sign in. Otherwise sign-ups may be full (free plan).";
+  }
   return m;
 }
 const pcUrl = () => (localStorage.getItem("pm_pc_url") || "").replace(/\/+$/, "");
@@ -100,11 +109,14 @@ $("auth-form").onsubmit = async (e) => {
   e.preventDefault();
   const email = $("email").value.trim();
   const password = $("password").value;
-  const { data, error } = signingUp
-    ? await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } })
-    : await sb.auth.signInWithPassword({ email, password });
-  if (error) return flash(friendly(error));
-  if (signingUp && !data.session) flash("Check your email to confirm your account, then sign in.");
+  $("auth-submit").disabled = true;            // stops a double click from signing up twice
+  try {
+    const { data, error } = signingUp
+      ? await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } })
+      : await sb.auth.signInWithPassword({ email, password });
+    if (error) return flash(signingUp ? signupError(error) : friendly(error));
+    if (signingUp && !data.session) flash("Check your email to confirm your account, then sign in.");
+  } finally { $("auth-submit").disabled = false; }
 };
 $("auth-forgot").onclick = async (e) => {
   e.preventDefault();
