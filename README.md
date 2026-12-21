@@ -1,4 +1,4 @@
-﻿# people-memory
+# people-memory
 
 Save quick notes about people you meet, then pull them up before you talk to them again.
 
@@ -29,7 +29,7 @@ This adds a **People Memory** icon to the Desktop and Start menu. Clicking it st
 
 The venv sits in a short path on purpose: Windows' 260-character path limit breaks pip inside deeply nested folders.
 
-On iPhone: Safari â†’ Share â†’ **Add to Home Screen**. On Mac: Safari â†’ File â†’ **Add to Dock**, or Chrome/Edge â†’ **Install app**. The app has a service worker, so if the PC is off you get a "can't reach your PC" page instead of an error.
+On iPhone: Safari → Share → **Add to Home Screen**. On Mac: Safari → File → **Add to Dock**, or Chrome/Edge → **Install app**. The app has a service worker, so if the PC is off you get a "can't reach your PC" page instead of an error.
 
 ### Optional: smarter name detection with Ollama
 
@@ -57,13 +57,13 @@ One-time setup:
    ```
 
    It runs `tailscale serve --bg 5000` and starts the app. It prints an address like `https://my-pc.tailXXXX.ts.net`.
-4. Open that address on the Mac or iPhone. On iPhone: Share â†’ **Add to Home Screen** to get an app icon.
+4. Open that address on the Mac or iPhone. On iPhone: Share → **Add to Home Screen** to get an app icon.
 
 All devices share the same notes, since there's only one database (on the PC). The PC has to be on and running the app.
 
 ## Voice notes (local Whisper)
 
-Tap **ðŸŽ™ Talk**, say your note, tap **Stop**. The recording goes to the PC, where [faster-whisper](https://github.com/SYSTRAN/faster-whisper) turns it into text on the GPU. The text lands in the note box so you can fix any mistakes, then you save it as usual. Recordings are deleted right after transcription.
+Tap **🎙 Talk**, say your note, tap **Stop**. The recording goes to the PC, where [faster-whisper](https://github.com/SYSTRAN/faster-whisper) turns it into text on the GPU. The text lands in the note box so you can fix any mistakes, then you save it as usual. Recordings are deleted right after transcription.
 
 - The first transcription downloads the Whisper model (~480 MB for `small`). After that it works offline.
 - NVIDIA GPU: install the CUDA libraries with `py -m pip install nvidia-cublas-cu12 nvidia-cudnn-cu12` and it runs on the GPU (a GTX 1080 Ti does a short note in about a second). Without them it runs on the CPU, which is slower but works.
@@ -75,19 +75,19 @@ Tap **ðŸŽ™ Talk**, say your note, tap **Stop**. The recording goes to the P
 `web/` is a version that lives online: sign in from any device and your notes are there, even when the PC is off. It uses only free plans and is built to **refuse rather than ever cost money**.
 
 - **Database + login:** [Supabase](https://supabase.com) free plan, which has no card and never bills.
-- **Hosting:** any free static host, such as Cloudflare Pages. `web/` is plain HTML/JS with no build step.
+- **Hosting:** GitHub Pages, free for public repos. `.github/workflows/pages.yml` publishes `web/` on every push to `main`. Live at **https://melonhuai.github.io/people-memory/**. `web/` is plain HTML/JS with no build step, so any free static host works.
 - **Privacy:** Row Level Security in the database means each account can only ever see its own notes.
 - **Caps** (in `supabase/schema.sql`, table `app_limits`): 25 accounts, 2,000 people and 10,000 notes per account, 2,000 characters per note. When a cap is hit, the app says so and refuses. Change them with e.g. `update app_limits set max_users = 50;`.
 - **Affiliations:** each person can have an affiliation (club, school, company). It's picked up from the note ("met Sarah at the **PDS** mixer") or typed in, and new ones are added on ("PDS, UCSF"). Search by **Everything**, **Name** or **Affiliation**.
 - **Delete + Undo:** delete a note or a whole person. Every save, edit and delete shows an **Undo** bar for 10 seconds. Deleted things go to a hidden trash and are removed for good after 7 days.
-- **Your PC as a helper (optional):** in the app's settings, enter your PC's Tailscale address. While the PC is on, voice notes use its Whisper and names use its Ollama. When it's off, typing, the phone keyboard's ðŸŽ¤ dictation and rule-based names still work.
+- **Your PC as a helper (optional):** in the app's settings, enter your PC's Tailscale address. While the PC is on, voice notes use its Whisper and names use its Ollama. When it's off, typing, the phone keyboard's 🎤 dictation and rule-based names still work.
 
 ### Setup
 
 1. Create a free Supabase project. In **SQL Editor**, paste all of `supabase/schema.sql` and click **Run**.
-2. In **Authentication â†’ URL Configuration**, set **Site URL** to where you'll host the app (e.g. `https://people-memory.pages.dev`).
-3. Put the **Project URL** and the **anon / publishable key** in `web/config.js`. These two are public by design. Never put the `service_role` key anywhere in `web/`.
-4. Deploy the `web/` folder. On Cloudflare: **Workers & Pages â†’ Create â†’ Pages â†’ Upload assets**, then drag in `web/`.
+2. In **Authentication → URL Configuration**, set **Site URL** to where you'll host the app (e.g. `https://<you>.github.io/people-memory/`).
+3. Put the **Project URL** and the **anon / publishable key** in `web/config.js`. These two are public by design. Never put the `service_role` / secret key anywhere in `web/`.
+4. Deploy the `web/` folder. On GitHub: **Settings → Pages → Source: GitHub Actions**, then push; the included workflow does the rest.
 5. Open the site, create your account and confirm the email.
 
 Free-plan note: Supabase pauses free projects after about a week with no activity. Using the app counts as activity. If it does pause, click **Restore** in the Supabase dashboard; nothing is lost.
