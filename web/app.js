@@ -335,14 +335,76 @@ $("pc-test").onclick = async () => {
 };
 
 // ---------- voice ----------
-// With a PC helper: record here, transcribe on the PC with Whisper (free, private).
-// Without one: use the microphone key on your phone's keyboard (also free).
-let recorder = null, chunks = [];
+// The Talk button tries, in order:
+//   1. Your PC helper (if set in settings and switched on): record here, transcribe on the
+//      PC with Whisper. Free and private: the audio only goes to your own PC.
+//   2. The browser's built-in speech-to-text (Chrome, Edge, Safari). Free, no key needed.
+//      Chrome and Edge send the audio to Google/Microsoft to turn it into text.
+//   3. A tip for this device's own dictation shortcut.
+let recorder = null, chunks = [], speech = null;
+
+const addToNote = (text) => {
+  text = text.trim();
+  if (text) $("note").value = ($("note").value.trim() ? $("note").value.trim() + " " : "") + text;
+};
+const setMicButton = (on) => {
+  $("mic").textContent = on ? "■ Stop" : "🎙 Talk";
+  $("mic").classList.toggle("recording", on);
+};
+function dictationTip() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|Android/i.test(ua)) return "Tap the 🎤 on your keyboard to dictate.";
+  if (/Mac/i.test(ua)) return "Use Mac dictation: click in the note box, then press Fn (🌐) twice.";
+  if (/Windows/i.test(ua)) return "Use Windows dictation: click in the note box, then press Windows key + H.";
+  return "Use your device's dictation feature to type by voice.";
+}
+async function pcReachable() {
+  try { return (await withTimeout(fetch(pcUrl() + "/health"), 3000)).ok; } catch { return false; }
+}
+
+// Option 2: speech-to-text built into the browser.
+function startBrowserSpeech() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return false;
+  const status = $("mic-status");
+  const before = $("note").value;
+  let finalText = "";
+  speech = new Recognition();
+  speech.lang = navigator.language || "en-US";
+  speech.continuous = true;          // keep listening through pauses until you press Stop
+  speech.interimResults = true;      // show words as you speak
+  speech.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) finalText += e.results[i][0].transcript + " ";
+      else interim += e.results[i][0].transcript;
+    }
+    $("note").value = before;
+    addToNote(finalText + interim);
+  };
+  speech.onerror = (e) => {
+    status.textContent = e.error === "not-allowed"
+      ? "The browser blocked the microphone. Allow it (lock icon in the address bar) and try again."
+      : `Speech-to-text stopped (${e.error}). ${dictationTip()}`;
+  };
+  speech.onend = () => {
+    speech = null;
+    setMicButton(false);
+    if (!/blocked|stopped/.test(status.textContent)) status.textContent = "Check the text, then Save note.";
+  };
+  speech.start();
+  setMicButton(true);
+  status.textContent = "Listening… speak, then press Stop.";
+  return true;
+}
+
 $("mic").onclick = async () => {
   const status = $("mic-status");
   if (recorder && recorder.state === "recording") return recorder.stop();
-  if (!pcUrl()) {
-    status.textContent = "Tip: tap the 🎤 on your keyboard to dictate. (Or add your PC helper in settings for Whisper.)";
+  if (speech) return speech.stop();
+  if (!pcUrl() || !(await pcReachable())) {
+    if (startBrowserSpeech()) return;
+    status.textContent = dictationTip();
     $("note").focus();
     return;
   }
@@ -354,7 +416,7 @@ $("mic").onclick = async () => {
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     recorder.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
-      $("mic").textContent = "🎙 Talk"; $("mic").classList.remove("recording");
+      setMicButton(false);
       status.textContent = "Transcribing on your PC…";
       const blob = new Blob(chunks, { type: recorder.mimeType });
       const form = new FormData();
@@ -363,17 +425,19 @@ $("mic").onclick = async () => {
         const res = await withTimeout(fetch(pcUrl() + "/api/transcribe", { method: "POST", body: form }), 120000);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || res.status);
-        $("note").value = ($("note").value ? $("note").value + " " : "") + data.text;
+        addToNote(data.text);
         status.textContent = "Check the text, then Save note.";
       } catch (err) {
-        status.textContent = "Couldn't reach your PC for transcription. Try the keyboard 🎤 instead.";
+        status.textContent = "Couldn't reach your PC for transcription. " + dictationTip();
       }
     };
     recorder.start();
-    $("mic").textContent = "■ Stop"; $("mic").classList.add("recording");
-    status.textContent = "Listening… tap Stop when you're done.";
+    setMicButton(true);
+    status.textContent = "Listening (Whisper on your PC)… press Stop when you're done.";
   } catch (err) {
-    status.textContent = "Mic error: " + err.message;
+    status.textContent = err.name === "NotAllowedError"
+      ? "The browser blocked the microphone. Allow it (lock icon in the address bar) and try again."
+      : "Mic error: " + err.message + ". " + dictationTip();
   }
 };
 
